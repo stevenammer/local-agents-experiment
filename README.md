@@ -1,0 +1,56 @@
+# Can a cheap model do the work so the expensive one only has to think?
+
+I build with AI agents, and I was burning through my subscriptions fast. So I'm testing whether local and free models can take over the implementation while the big ones plan and review. This is the running log, wins and losses both.
+
+**Status (December 14, 2026): early.** No local model has beaten anything yet. A local run is in progress, and a first free-GPU run is being set up (two setup failures so far, fixed one at a time; none of them is a model result).
+
+**Next experiment (not started, not frozen):** a longitudinal test on one public repo, three setups doing the same five sequential changes, to see whether keeping history and context helps or costs more. Measured on cache reads and writes, not raw tokens.
+
+## The setup
+
+- A frontier model plans and writes the spec, then stops.
+- A script runs the build loop. No model sits there waiting.
+- A local model (on a 4 core mini PC) or a free GPU model writes the code.
+- Tests the builder never sees decide pass or fail.
+- A fresh reviewer gets a small packet: the spec, the change, the test result.
+
+The pass rules are written down before the runs: [PREREG.md](PREREG.md).
+
+## What I've measured so far
+
+| What | Before | After |
+|---|---|---|
+| Startup load for an everyday session | 52,422 tokens | 36,176 tokens |
+| Startup load for a lean, scripted task | 52,422 tokens | 21,240 tokens |
+| Main instructions file | 34 KB | 13 KB |
+
+These are startup loads on a tiny test prompt. They aren't a measure of total savings, and I haven't measured whether the lean setup writes worse code.
+
+**Context compression** ([Headroom](https://github.com/headroomlabs-ai/headroom), small test, one run per arm): on JSON shaped tool output the session used 34% fewer tokens. On a plain log it saved about nothing, because the text compressor needs a model I left switched off.
+
+## The part where my own test was wrong
+
+My earlier score said my best local model solved 2 of 10 coding tasks. When I opened it up, only 12 of 70 runs had actually tested any code.
+
+- 13 runs: the prompt was bigger than the model's context window.
+- 10 runs: a model's files were missing, so it never started.
+- 35 runs: the answer couldn't be read.
+
+That wasn't a result. It was a broken ruler. So the rule now is "not yet" before "doesn't work": if one number moves and another doesn't, I find out why first.
+
+## Not done
+
+- Local coding results (running now, about an hour per try).
+- Free GPU runs.
+- The comparison against the big model working alone, which is the one that matters.
+- 15 of the 20 public tasks come from one repo, so read any score with that in mind.
+
+## What's here
+
+`meter.py` adds up token use per session from Claude Code's own logs. `run-settings.json` is the lean setting I use for scripted runs. The task list stays unpublished until the final round is scored.
+
+I write the specs and judge what comes back. AI agents write most of the code.
+
+## License
+
+MIT.
