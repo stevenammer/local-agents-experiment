@@ -2,7 +2,17 @@
 
 I build with AI agents, and I was burning through my subscriptions fast. So I'm testing whether local and free models can take over the implementation while the big ones plan and review. This is the running log, wins and losses both.
 
-**Status (December 14, 2026): early.** No local model has beaten anything yet. A local run is in progress, and a first free-GPU run is being set up (two setup failures so far, fixed one at a time; none of them is a model result).
+**Status (December 14, 2026): early, first numbers.** Sample sizes are tiny, so read these as a first look, not a result.
+
+| Setup | Screening tasks tried | Passed hidden tests | Tokens per task (Sonnet only) |
+|---|---|---|---|
+| Claude Sonnet alone (arm A) | 2 of 6 | 2 of 2 | 32,557 and 45,552 (cache reads included) |
+| Local Qwen3.5-9B on a 4 core CPU | 3 of 10 (older task set) | 1 of 3 | about 20 to 60 min a task, no subscription tokens |
+| Free GPU (Kaggle, 35B model) | 0 | not run yet | queued for hours, no model result |
+
+What went wrong along the way, none of it a model result: the first Claude run made no edits because headless mode denied the Edit tool (one permission setting fixed it), and the first two Kaggle builds failed on a missing CUDA stub library (fixed one change at a time).
+
+The local model's short answers are real edit blocks that applied cleanly, so the scoring ruler works. One failure hit its thinking-token cap on both tries, which points at a budget problem, not proof the model can't do it.
 
 **Next experiment (not started, not frozen):** a longitudinal test on one public repo, three setups doing the same five sequential changes, to see whether keeping history and context helps or costs more. Measured on cache reads and writes, not raw tokens.
 
