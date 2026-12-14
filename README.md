@@ -38,6 +38,21 @@ These are startup loads on a tiny test prompt. They aren't a measure of total sa
 
 **Context compression** ([Headroom](https://github.com/headroomlabs-ai/headroom), small test, one run per arm): on JSON shaped tool output the session used 34% fewer tokens. On a plain log it saved about nothing, because the text compressor needs a model I left switched off.
 
+## Free GPU lane (Kaggle, first working run)
+
+It took four diagnosed attempts to get a free Kaggle GPU kernel (2x T4, 15 GB each) to build llama.cpp and serve a 35B-parameter mixture-of-experts model (Qwen3.6-35B-A3B, 4-bit, 22 GB). Each failure got one change and a rerun:
+
+| Attempt | What broke | The one change |
+|---|---|---|
+| 1 | CMake failed, and my log truncation hid the real error | Log the tail of the build output |
+| 2 | `CUDA::cuda_driver` target missing | Guessed a stubs path (wrong for this image) |
+| 3 | Same error, after about 4 hours in the queue | Find the real libcuda on the machine and pass it to CMake |
+| 4 | Build, download, load and speed all passed. The agent step failed in 0.6 s: Kaggle had unpacked my tar into a folder | Copy the folder when there's no tar |
+
+What the run measured: build 38 minutes, model download 1.7 minutes, load 1.8 minutes, then about 1,400 tokens/s reading the prompt and about 66 tokens/s writing. That is far faster than the 4-core laptop CPU lane. It does not yet say whether the model can make a change that passes a hidden test. That's the next run.
+
+Queue time on the free tier was the slowest part: hours, not minutes.
+
 ## The part where my own test was wrong
 
 My earlier score said my best local model solved 2 of 10 coding tasks. When I opened it up, only 12 of 70 runs had actually tested any code.
@@ -51,7 +66,7 @@ That wasn't a result. It was a broken ruler. So the rule now is "not yet" before
 ## Not done
 
 - Local coding results (running now, about an hour per try).
-- Free GPU runs.
+- A Kaggle run where the model makes a change and a hidden test scores it (the server part works; the agent step is being fixed).
 - The comparison against the big model working alone, which is the one that matters.
 - 15 of the 20 public tasks come from one repo, so read any score with that in mind.
 
