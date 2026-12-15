@@ -1,5 +1,14 @@
 #!/usr/bin/env python3
-"""Tests for meter_v3.py. Run: python3 -m unittest test_meter_v3 -v
+"""Tests for meter_v3.py, v3.1. Run: python3 -m unittest test_meter_v3 -v
+
+The same command must pass with the real ratios_checked.json beside
+meter_v3.py and without it, because the built-in table now carries
+the same two Haiku 5.5 tier names as that file. To check both ways,
+copy meter_v3.py and this file into a fresh folder and run the
+command there, then copy ratios_checked.json in beside them and run
+it again. The v3.1 tests at the end of PerModelRatiosTest cover the
+tier entries directly, with synthetic tables, so they don't depend
+on which ratios source the default load picked.
 
 Every fixture is synthetic jsonl written by this file into a temporary
 directory shaped like ~/.claude/projects: root/<project>/<session>.jsonl
@@ -390,6 +399,12 @@ class MeterV3Test(unittest.TestCase):
         for name in ("Claude Fable 5", "Claude Mythos 5", "Claude Sonnet 5",
                      "Claude Opus 5", "Claude Haiku 4.5"):
             self.assertEqual(models[name]["cache_read_multiplier"], 0.1, name)
+        # v3.1: the built-in table carries both Haiku 5.5 tier
+        # names, as ratios_checked.json does, and no plain entry.
+        self.assertNotIn("Claude Haiku 5.5", models)
+        for name in ("Claude Haiku 5.5 (prompts over 100,000 tokens)",
+                     "Claude Haiku 5.5 (prompts up to 100,000 tokens)"):
+            self.assertEqual(models[name]["cache_read_multiplier"], 0.1, name)
         for name, entry in models.items():
             self.assertEqual(entry["output_ratio"], 5.0, name)
             self.assertEqual(entry["cache_creation_5m_multiplier"], 1.25, name)
@@ -486,6 +501,11 @@ class PerModelRatiosTest(unittest.TestCase):
         result = self.meter_one(model)
         bucket = result["per_model"][model or "unknown"]
         self.assertEqual(bucket["ratios_matched_model"], matched, model)
+        if matched is None:
+            self.assertEqual(bucket["ratios_matched_models"], [], model)
+        else:
+            self.assertEqual(bucket["ratios_matched_models"][0], matched,
+                             model)
         self.assertEqual(bucket["ratios_fallback"], matched is None, model)
         self.assertEqual(result["cost_units"], 1000 * multiplier, model)
         detail = bucket["cost_units_detail"]["cache_read_input_tokens"]
@@ -517,7 +537,12 @@ class PerModelRatiosTest(unittest.TestCase):
                 ("claude-sonnet-5", "Claude Sonnet 5"),
                 ("claude-opus-5", "Claude Opus 5"),
                 ("claude-haiku-4-5", "Claude Haiku 4.5"),
-                ("claude-haiku-5-5", "Claude Haiku 5.5")):
+                # Haiku 5.5 is listed as two prompt-length tiers
+                # with the same ratios. The reported match is the
+                # first tier name in sorted order, and the full
+                # tier list is checked in the v3.1 tests below.
+                ("claude-haiku-5-5",
+                 "Claude Haiku 5.5 (prompts over 100,000 tokens)")):
             self.assert_cache_read(model, 0.1, matched)
 
     def test_dated_model_id_matches(self):
@@ -627,6 +652,86 @@ class PerModelRatiosTest(unittest.TestCase):
             "cache_read_input_tokens"])
         self.assertTrue(path.exists())
 
+    # v3.1: two tier entries for one model family. The real
+    # ratios_checked.json names Haiku 5.5 twice, once per
+    # prompt-length price tier, with identical multipliers. These
+    # tests build that shape by hand so they pass whether or not
+    # the real file sits beside the module.
+    TIER_NAMES = [
+        "Claude Haiku 5.5 (prompts over 100,000 tokens)",
+        "Claude Haiku 5.5 (prompts up to 100,000 tokens)",
+    ]
+
+    def tier_table(self, reverse=False):
+        table = meter_v3.builtin_ratios()
+        entries = {name: table["models"].pop(name)
+                   for name in self.TIER_NAMES}
+        names = list(reversed(self.TIER_NAMES)) if reverse else self.TIER_NAMES
+        for name in names:
+            table["models"][name] = entries[name]
+        return table
+
+    def meter_haiku(self, table):
+        path = self.root / "proj" / "sess-1.jsonl"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(
+            line("msg-1", usage(0, 0, 1000, 0),
+                 model="claude-haiku-5-5") + "\n", encoding="utf-8")
+        return meter_v3.meter("sess-1", root=str(self.root), ratios=table)
+
+    def test_haiku_tiers_report_both_names_and_do_not_fail(self):
+        result = self.meter_haiku(self.tier_table())
+        bucket = result["per_model"]["claude-haiku-5-5"]
+        self.assertFalse(bucket["ratios_fallback"])
+        self.assertEqual(result["ratios_fallback_models"], [])
+        # Both tier names are reported, sorted; the single-name
+        # field is the first of them, a stable representative.
+        self.assertEqual(bucket["ratios_matched_models"], self.TIER_NAMES)
+        self.assertEqual(bucket["ratios_matched_model"], self.TIER_NAMES[0])
+        # 1000 cache reads at the shared 0.1 multiplier.
+        self.assertEqual(result["cost_units"], 100.0)
+
+    def test_haiku_tier_match_does_not_depend_on_entry_order(self):
+        # The old code let the last tier entry win, so flipping the
+        # file order flipped the reported name. It mustn't now.
+        forward = self.meter_haiku(self.tier_table())
+        backward = self.meter_haiku(self.tier_table(reverse=True))
+        for result in (forward, backward):
+            bucket = result["per_model"]["claude-haiku-5-5"]
+            self.assertEqual(bucket["ratios_matched_models"],
+                             self.TIER_NAMES)
+            self.assertEqual(bucket["ratios_matched_model"],
+                             self.TIER_NAMES[0])
+            self.assertEqual(result["cost_units"], 100.0)
+
+    def test_haiku_tiers_via_default_table(self):
+        # No ratios argument: the built-in table and the real
+        # ratios_checked.json now agree on the tier names, so this
+        # passes with the file beside the module and without it.
+        result = self.meter_one("claude-haiku-5-5")
+        bucket = result["per_model"]["claude-haiku-5-5"]
+        self.assertEqual(bucket["ratios_matched_models"], self.TIER_NAMES)
+        self.assertEqual(bucket["ratios_matched_model"], self.TIER_NAMES[0])
+        self.assertFalse(bucket["ratios_fallback"])
+        self.assertEqual(result["cost_units"], 100.0)
+
+    def test_tiers_with_different_ratios_still_raise(self):
+        # Merging is only safe while the tiers agree. If a future
+        # table gives them different multipliers, the matcher can't
+        # tell which tier a log id meant, so it must say so loudly
+        # instead of picking one.
+        table = self.tier_table()
+        table["models"][self.TIER_NAMES[1]]["cache_read_multiplier"] = 0.2
+        with self.assertRaises(ValueError):
+            self.meter_haiku(table)
+
+    def test_single_match_reports_a_one_name_list(self):
+        result = self.meter_one("claude-sonnet-5-5")
+        bucket = result["per_model"]["claude-sonnet-5-5"]
+        self.assertEqual(bucket["ratios_matched_models"],
+                         ["Claude Sonnet 5.5"])
+        self.assertEqual(bucket["ratios_matched_model"],
+                         "Claude Sonnet 5.5")
 
 
 if __name__ == "__main__":

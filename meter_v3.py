@@ -1,7 +1,25 @@
 #!/usr/bin/env python3
-"""Sum Claude token usage for session ids, subagents included. Version 3.
+"""Sum Claude token usage for session ids, subagents included. Version 3.1.
 
 Usage: meter_v3.py [--root DIR] [--ratios FILE] [--no-per-call] ID [ID...]
+
+Version 3.1 note: this is version 3 with one matcher fix, and it still
+reports meter_version 3. The real ratios_checked.json lists Haiku 5.5
+twice, as "Claude Haiku 5.5 (prompts up to 100,000 tokens)" and
+"Claude Haiku 5.5 (prompts over 100,000 tokens)", because the dollar
+prices differ by prompt length. The ratio multipliers don't differ,
+and a log id like claude-haiku-5-5 doesn't say which tier a call fell
+in, so the matcher now keeps both tier names instead of letting the
+second entry silently overwrite the first. Each per_model bucket
+gains ratios_matched_models, the full list of table names the model
+matched; ratios_matched_model stays a single string, the first name
+in that sorted list, so existing readers don't break. It is a stable
+representative, not a claim about prompt length. Two entries that
+normalize to the same model but carry different ratios still raise,
+because then picking either one would be a guess. The built-in table
+now carries the same two Haiku 5.5 tier names as the checked file, so
+the answer doesn't change when ratios_checked.json isn't beside this
+script. Tests, both ways: python3 -m unittest test_meter_v3 -v
 
 Token counting is unchanged from versions 1 and 2: usage is read from
 the session jsonl file plus every subagent jsonl file under it, streamed
@@ -17,7 +35,9 @@ their meanings, with these additions and one change:
   input, cache writes are 1.25x (5 minute) and 2x (1 hour), and unsplit
   cache writes stay at the 1.25x assumption, verified false. Each
   per_model bucket is priced with its own model ratios and gains
-  cost_units_detail, ratios_matched_model and ratios_fallback.
+  cost_units_detail, ratios_matched_model, ratios_matched_models
+  (every table name it matched, both Haiku 5.5 tiers included) and
+  ratios_fallback.
 - Unknown model fallback. A model with no entry in the models section
   (including calls with no model name) is priced with the default ratio
   set and flagged: ratios_fallback true in its per_model bucket, and
@@ -95,7 +115,11 @@ BUILTIN_CACHE_READ = {
     "Claude Fable 5.1": 0.025,
     "Claude Fable 5.2": 0.025,
     "Claude Haiku 4.5": 0.1,
-    "Claude Haiku 5.5": 0.1,
+    # Haiku 5.5 has two prompt-length price tiers in the checked
+    # file, with identical multipliers. Both names stay, as in the
+    # file, so the built-in table matches it name for name.
+    "Claude Haiku 5.5 (prompts over 100,000 tokens)": 0.1,
+    "Claude Haiku 5.5 (prompts up to 100,000 tokens)": 0.1,
     "Claude Mythos 5": 0.1,
     "Claude Mythos 5.1": 0.025,
     "Claude Mythos 5.2": 0.025,
@@ -213,9 +237,11 @@ def normalize_model_name(name):
     "Claude Sonnet 5.5", "claude-sonnet-5-5" and
     "claude-sonnet-4-5-20250929" style ids all reduce to family plus
     version, for example "sonnet 5.5". A trailing date or "latest"
-    token and any parenthetical tier note are dropped. Haiku 5.5 has
-    two prompt-length price tiers with identical multipliers, so
-    dropping the tier note loses nothing for cost units.
+    token and any parenthetical tier note are dropped, so both
+    Haiku 5.5 prompt-length tiers reduce to "haiku 5.5".
+    normalize_ratios keeps both tier names on the merged entry, so
+    dropping the note here loses nothing for cost units or for the
+    report.
     """
     if not isinstance(name, str):
         return ""
@@ -267,7 +293,12 @@ def _model_entries(name, entry, default_entries, origin):
 
 def normalize_ratios(raw, origin):
     """Validate a ratios table. Returns {"default": entries, "models":
-    {normalized name: {"name": display name, "ratios": entries}}}.
+    {normalized name: {"name": first display name, "names": every
+    display name that normalized to this model, sorted, "ratios":
+    entries}}}. Tier entries for one model, like the two Haiku 5.5
+    prompt-length tiers, share a normalized name; when their ratios
+    agree they merge and every tier name is kept, and when they don't
+    agree this raises instead of guessing which tier a log id meant.
 
     Accepts the ratios_checked.json shape (top-level "ratios" plus a
     "models" section), the version 2 ratios.json shape (just "ratios"),
@@ -293,11 +324,20 @@ def normalize_ratios(raw, origin):
         if not key:
             raise ValueError(f"ratios from {origin}: bad model name {name!r}")
         entries = _model_entries(name, entry, default_entries, origin)
-        if key in models and models[key]["ratios"] != entries:
-            raise ValueError(
-                f"ratios from {origin}: model {name!r} collides with "
-                f"{models[key]['name']!r} but has different ratios")
-        models[key] = {"name": name, "ratios": entries}
+        if key in models:
+            if models[key]["ratios"] != entries:
+                raise ValueError(
+                    f"ratios from {origin}: model {name!r} collides with "
+                    f"{models[key]['name']!r} but has different ratios")
+            # Same model, same ratios, another name: a price tier.
+            # Keep every tier name, sorted, so the reported match
+            # doesn't depend on the order entries appear in the file.
+            if name not in models[key]["names"]:
+                models[key]["names"].append(name)
+                models[key]["names"].sort()
+                models[key]["name"] = models[key]["names"][0]
+        else:
+            models[key] = {"name": name, "names": [name], "ratios": entries}
     return {"default": default_entries, "models": models}
 
 
@@ -360,14 +400,28 @@ def load_ratios(path=None):
     return normalize_ratios(raw, str(path))
 
 
-def ratios_for_model(model, ratio_table):
-    """Return (entries, matched display name or None) for one model.
-    No match means the caller prices with the default set and flags
-    the fallback in the output."""
+def ratios_match(model, ratio_table):
+    """Return (entries, matched display names) for one model. The
+    list is empty when nothing matched, one name for an ordinary
+    match, and every tier name when the table lists price tiers for
+    the model, as it does for Haiku 5.5. The caller prices a
+    no-match with the default set and flags the fallback."""
     hit = ratio_table["models"].get(normalize_model_name(model))
     if hit is None:
-        return ratio_table["default"], None
-    return hit["ratios"], hit["name"]
+        return ratio_table["default"], []
+    # Tables normalized before v3.1 have no "names" list; the single
+    # display name is the whole list for those.
+    return hit["ratios"], list(hit.get("names") or [hit["name"]])
+
+
+def ratios_for_model(model, ratio_table):
+    """Return (entries, matched display name or None) for one model.
+    Kept for callers from version 3; ratios_match is the fuller form.
+    When tier entries matched, the name is the first tier in sorted
+    order, a stable representative rather than a prompt-length claim,
+    since the log id doesn't say which tier a call fell in."""
+    entries, names = ratios_match(model, ratio_table)
+    return entries, names[0] if names else None
 
 
 def session_files(session_id, root):
@@ -559,14 +613,16 @@ def meter(session_id, root=DEFAULT_ROOT, ratios=None, ratios_path=None,
             bucket["cache_write_split"][name] += row["cache_write_split"][name]
     fallback_models = []
     for name, bucket in per_model.items():
-        entries, matched = ratios_for_model(name, ratio_table)
+        entries, matched_names = ratios_match(name, ratio_table)
         units, detail = cost_units(
             ratio_token_counts(bucket, bucket["cache_write_split"]), entries)
         bucket["cost_units"] = units
         bucket["cost_units_detail"] = detail
-        bucket["ratios_matched_model"] = matched
-        bucket["ratios_fallback"] = matched is None
-        if matched is None:
+        bucket["ratios_matched_model"] = (
+            matched_names[0] if matched_names else None)
+        bucket["ratios_matched_models"] = matched_names
+        bucket["ratios_fallback"] = not matched_names
+        if not matched_names:
             fallback_models.append(name)
     per_model = {name: per_model[name] for name in sorted(per_model)}
     fallback_models.sort()
