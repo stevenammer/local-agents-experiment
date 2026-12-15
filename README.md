@@ -80,7 +80,7 @@ I write the specs and judge what comes back. AI agents write most of the code.
 
 ## Tools
 
-`meter_v2.py` (with `ratios.json`) adds the cache-write split, a per-model breakdown and a cost-unit proxy to the token meter; it matches `meter.py` on real sessions. `report_by_repo.py` builds the per-repo, per-lane table. Tests: `python3 -m unittest test_meter_v2 test_report_by_repo`. The cost ratios are recalled figures, marked unverified.
+`meter_v2.py` (with `ratios.json`) adds the cache-write split, a per-model breakdown and a cost-unit proxy to the token meter; it matches `meter.py` on real sessions. `report_by_repo.py` builds the per-repo, per-lane table. Tests: `python3 -m unittest test_meter_v2 test_report_by_repo`. `ratios.json` holds recalled figures (unverified). `ratios_checked.json` is a re-check against the public pricing pages and shows cache-read prices differ by model (0.05x on some, 0.1x on most), so a single ratio overstates some runs. I have not yet re-opened those pages myself. `task_ledger.py` (tests: `python3 -m unittest test_task_ledger`) tracks which tasks have been looked at, so sealed tasks stay sealed.
 
 ## License
 
