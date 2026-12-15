@@ -23,7 +23,7 @@ The local model's short answers are real edit blocks that applied cleanly, so th
 | v9 | must-edit prompt block | 2 (empty submits 2 to 0) |
 | v10 | repro-first prompt block | 3 (empty submits 0) |
 | v11 | repro-first, exact repeat | 2 (did not replicate; read as wobble) |
-| v12, v13 | control with a bigger context window (98304, 131072) | running |
+| v12, v13, v17 | control with a bigger context window (98304, 131072, 131072 repeat) | 1, 2, 3 |
 
 The control band is 1 to 2 of 6, so every prompt arm so far sits in the noise. What caps all of them is that 2 to 3 of 6 tasks fill the 65536-token window at 32 to 56 steps and end without submitting, whatever the prompt says. Big whole-file outputs are a large share of what fills it. The tested fixes are a bigger window (running), an observation size cap, and a read-less-of-each-file prompt block. Six tasks is screening, not evidence, and the phrase here is always "vault pass", never "accepted".
 
@@ -185,3 +185,6 @@ Correction on the window result: the pre-declared plan counts a rise in empty su
 
 ## Read-files-in-slices prompt result (screening, n=6)
 The prompt block that tells the agent not to cat whole files did not change its behavior: observations still hit 11.5K to 12.8K characters on 5 of 6 tasks and reread events were 63 (baseline 35 to 54). Overflow rose to 4 of 6 (control 2 of 6) with 2 of 6 vault passes. By the pre-declared plan that is the harmful row: no repeat and no rescue combination. A prompt asking a small model to read less was not followed; a mechanical limit (the observation cap arm, running now) is the next test.
+
+## Observation cap, and the repeat of the 131072 window (screening, n=6)
+The observation cap (v15) read as harm: 1 of 6 vault passes, overflow 4 of 6, 109 reread events, so it stops as a standalone fix. The pre-declared "harm second look" was an unchanged repeat of the 131072 window run (v17): 3 of 6 vault passes, no overflow, 2 empty submits (v13 had 3), 54.3 minutes against 78.6. Same config, same prompt, and the two runs differ by one pass, 24 minutes and 28 reread events, which is the noise floor for single runs on this setup. The window result therefore stands as "removes overflow, no measurable pass-rate change". An exploratory run with an extra prompt block (v16) scored 2 of 6 and is not evidence for anything. Nothing here is pooled across models, quantizations or hosts.
