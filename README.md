@@ -24,7 +24,7 @@ The local model's short answers are real edit blocks that applied cleanly, so th
 - Tests the builder never sees decide pass or fail.
 - A fresh reviewer gets a small packet: the spec, the change, the test result.
 
-The pass rules are written down before the runs: [PREREG.md](PREREG.md).
+The pass rules are written down before the runs: [PREREG.md](PREREG.md). Draft ideas for follow-on tracks (pooled compute, a small fine-tune, model surgery), kept apart from the main test and labeled exploratory: [PLAN_EXTENSIONS.md](PLAN_EXTENSIONS.md).
 
 ## What I've measured so far
 
