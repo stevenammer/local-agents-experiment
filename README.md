@@ -2,13 +2,13 @@
 
 I build with AI agents, and I was burning through my subscriptions fast. So I'm testing whether local and free models can take over the implementation while the big ones plan and review. This is the running log, wins and losses both.
 
-**Status (December 14, 2026): early, first numbers.** Sample sizes are tiny, so read these as a first look, not a result.
+**Status (December 15, 2026): early, screening numbers.** Sample sizes are tiny (6 tasks per run), so read these as a first look, not a result. The table below is the December 14 snapshot, and later runs are in the sections underneath it, with repeats labeled.
 
 | Setup | Screening tasks tried | Passed hidden tests | Tokens per task (Sonnet only) |
 |---|---|---|---|
 | Claude Sonnet alone (arm A) | 2 of 6 | 2 of 2 | 32,557 and 45,552 (cache reads included) |
 | Local Qwen3.5-9B on a 4 core CPU | 3 of 10 (older task set) | 1 of 3 | about 20 to 60 min a task, no subscription tokens |
-| Free GPU (Kaggle, 35B model), 5 batches | 6 each | 1 to 3 of 6 per batch (see below) | no subscription tokens |
+| Free GPU (Kaggle, 35B model), early batches only | 6 each | 1 to 3 of 6 per batch; many more runs since, see below | no subscription tokens |
 
 What went wrong along the way, none of it a model result: the first Claude run made no edits because headless mode denied the Edit tool (one permission setting fixed it), and the first two Kaggle builds failed on a missing CUDA stub library (fixed one change at a time).
 
@@ -25,7 +25,7 @@ The local model's short answers are real edit blocks that applied cleanly, so th
 | v11 | repro-first, exact repeat | 2 (did not replicate; read as wobble) |
 | v12, v13, v17 | control with a bigger context window (98304, 131072, 131072 repeat) | 1, 2, 3 |
 
-The control band is 1 to 2 of 6, so every prompt arm so far sits in the noise. What caps all of them is that 2 to 3 of 6 tasks fill the 65536-token window at 32 to 56 steps and end without submitting, whatever the prompt says. Big whole-file outputs are a large share of what fills it. The tested fixes are a bigger window (running), an observation size cap, and a read-less-of-each-file prompt block. Six tasks is screening, not evidence, and the phrase here is always "vault pass", never "accepted".
+The control band is 1 to 2 of 6, so every prompt arm so far sits in the noise. What caps all of them is that 2 to 3 of 6 tasks fill the 65536-token window at 32 to 56 steps and end without submitting, in every Qwen3.6 prompt arm tried here (the Qwen4 runs at the same window did not overflow, see the last section). Big whole-file outputs are a large share of what fills it. The tested fixes are a bigger window, an observation size cap, and a read-less-of-each-file prompt block; results for all three are further down. Six tasks is screening, not evidence, and the phrase here is always "vault pass", never "accepted".
 
 **Next experiment (not started, not frozen):** a longitudinal test on one public repo, three setups doing the same five sequential changes, to see whether keeping history and context helps or costs more. Measured on cache reads and writes, not raw tokens.
 
@@ -80,8 +80,8 @@ That wasn't a result. It was a broken ruler. So the rule now is "not yet" before
 
 ## Not done
 
-- Local coding results (running now, about an hour per try).
-- More than one Kaggle task (one pass so far), with a bigger context window.
+- Local coding results are thin (about an hour per try); more are still needed.
+- Many Kaggle tasks have run since this section was written (see above), and every score is a screening result.
 - The comparison against the big model working alone, which is the one that matters.
 - 15 of the 20 public tasks come from one repo, so read any score with that in mind.
 
@@ -189,7 +189,7 @@ The prompt block that tells the agent not to cat whole files did not change its 
 ## Observation cap, and the repeat of the 131072 window (screening, n=6)
 The observation cap (v15) read as harm: 1 of 6 vault passes, overflow 4 of 6, 109 reread events, so it stops as a standalone fix. The pre-declared "harm second look" was an unchanged repeat of the 131072 window run (v17): 3 of 6 vault passes, no overflow, 2 empty submits (v13 had 3), 54.3 minutes against 78.6. Same config, same prompt, and the two runs differ by one pass, 24 minutes and 28 reread events, which is the noise floor for single runs on this setup. The window result therefore stands as "removes overflow, no measurable pass-rate change". An exploratory run with an extra prompt block (v16) scored 2 of 6 and is not evidence for anything. Nothing here is pooled across models, quantizations or hosts.
 
-## A different model: Qwen4-35B-A3B, 4-bit (screening, n=6, one run)
-Same harness, same six tasks, same 65536 window as the first controls, but a different model family release and quantization (UD-IQ4_XS), so this is a new baseline and not comparable to the earlier runs. Result: 3 of 6 vault passes, overflow 0 of 6, no empty submits, 75 minutes. The earlier controls with the other model at this window had 2 to 3 overflow or empty runs. The pass count sits inside the earlier 1 to 3 band, so I'm reading it as "fits the window and always submits", not "better at coding". One run says nothing about run-to-run noise (the repeat of the 131072 run moved by one pass and 24 minutes). A repeat comes before any claim.
+## A different model: Qwen4-35B-A3B, 4-bit (screening, n=6, two runs)
+Same harness, same six tasks, same 65536 window as the first controls, but a different model family release and quantization (UD-IQ4_XS), so this is a new baseline and not comparable to the earlier runs. Result: 3 of 6 vault passes, overflow 0 of 6, no empty submits, 75 minutes. The earlier controls with the other model at this window had 2 to 3 overflow or empty runs. The pass count sits inside the earlier 1 to 3 band, so I'm reading it as "fit the window and submitted on all 12 task runs", not "better at coding". One run says nothing about run-to-run noise (the repeat of the 131072 run moved by one pass and 24 minutes). A repeat comes before any claim.
 
 **Repeat (unchanged config, second run):** 3 of 6 vault passes again, on the same three tasks (the other three fail the vault on both runs), all six trajectories submitted, no overflow, no empty patches. Two runs, same score, same tasks: that repeats at n=6 screening. It is still a screening result on one model and quantization, it is not pooled with the earlier model, and it is not a claim that the model is better.
