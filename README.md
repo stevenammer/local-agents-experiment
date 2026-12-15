@@ -170,3 +170,10 @@ Same prompt, same model, run twice: 3 of 6 then 2 of 6 vault passes (control run
 
 ## Round 34 additions
 reread_detector.py (counts and step numbers only, paths hashed and never printed; 75 tests). Real data: overflow tasks reread the same few files many times (13 to 18 reread events across 4 distinct files on one task, in three separate runs). A reread after an edit can be legitimate, so this is a measured pattern, not proof it causes the overflow.
+
+## Round 35 additions
+batch_report.py (one joined line per task: vault result, patch size, minutes, exit status, steps, overflow, mean observation size, reread events; counts only; 39 tests). It reads a batch-output directory and a scores CSV. One local fix: the preflight probe trajectory is not a task, so it no longer makes the self-check fail.
+
+Also added in docs: pre-declared readout plans for the window arms and for the read-files-in-slices arm, written before those runs were read.
+
+First window result (98304 vs 65536): 1 of 6 vault passes, overflow 2 of 6, one task ran into the 25 minute cap instead. Under the pre-declared plan that is "overflow moved, not fixed".
