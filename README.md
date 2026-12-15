@@ -113,3 +113,11 @@ Experiment-arm configs in `configs/` (F0 baseline, F1 meter, F2 thin, F3 select,
 
 ## Round 21 additions
 `empty_patch_guard.py`, `overflow_budget.py`, `ledger.py`, `quota_tracker.py`, `replicate_plan.py`, `trajectory_redactor.py` (all with tests, 118 pass), an F4 "must edit before submit" config (untested, one change from F0, diff proof included), and notes: toolcall rendering verified from source, no-tool-call handling, context overflow handling, why a prebuilt CUDA build shows no devices, Colab prebuilt plan, spec packet template, replicate variance, second overclaim audit, Kaggle v4 result.
+
+## Round 23 additions
+
+New tools (all with tests, 120 passing in this batch): `run_summary.py` (batch dir to one table), `batch_compare.py` (two summaries to per-task changes plus the detectable-difference line), `step_trace.py` (where a run crosses the window), `patch_stats.py`, `allowed_files_gate.py`, `exit_status_histogram.py`, `kaggle_budget_plan.py`, `pre_upload_check.py`. `empty_patch_guard.py` v2 now separates clean empty submits, overflow with and without a patch, and format-error ends. Checked on real trajectories from batches 2 to 5: it classified all of them correctly.
+
+New one-change configs (UNTESTED against the harness): F6 format forgiving, F7 step budget, and an F4+F6 combination that must not be pooled with one-change arms.
+
+Notes: format-error limit and litellm overflow mapping verified from source (version in the batch still unverified), Qwen tool-call format, 35B MoE server flags, sampling sweep plan, experiment menu, arm comparison plan v2, failure taxonomy v3, overclaim audit 3.

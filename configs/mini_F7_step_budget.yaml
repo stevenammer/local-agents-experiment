@@ -1,0 +1,208 @@
+# UNTESTED: this config has not been run. Don't treat it as verified.
+# Base: agent.system_template, agent.instance_template, and
+# model.observation_template copied verbatim from
+# ~/workspace/night-queue6/out/MINI_DEFAULT_TEMPLATES.md (mini.yaml on
+# main, opened Dec 14, 2026, not pinned to a commit or tag).
+# UNTESTED / gap in the base: that templates file only contains those
+# three snippets. It doesn't contain the rest of mini.yaml (for example
+# any model name or other defaults), so those keys aren't invented
+# here and this file may not run standalone. That's unverified.
+# UNTESTED keys: agent.step_limit, agent.wall_time_limit_seconds, and
+# environment.timeout do not appear in the templates file. Their names
+# and values come from doc29 job 1 only, and their placement below
+# follows the dotted names in doc29. It isn't verified from the
+# templates file that mini-swe-agent reads these exact key names.
+# F7 step budget (queue 10 job 9): UNTESTED vs mini-swe-agent.
+# This file hasn't been run, so don't treat it as verified.
+# One-change claim: this is F0 plus exactly one config line change,
+# "  step_limit: 60" becomes "  step_limit: 20", inside the agent
+# block. Nothing else in the config values changes, and the
+# template text is copied verbatim from F0.
+# ROUND_21_KAGGLE_V4.md was NOT OPENED for this job. The only v4
+# facts used here come from doc33: v4 shortened tool output from
+# 10000 to 4000 chars and overflow still occurred.
+# Math, rerun with ~/workspace/night-queue9/out/overflow_budget.py:
+# the window is 65536 tokens (doc33 job 7), and F0's observation
+# template caps output at 10000 chars (5000 head plus 5000 tail).
+# analyze([10000]*200, 3.5, 65536, prompt_overhead_tokens=2000)
+# gives overflow_step 23 and steps_fit 22. At 4.0 chars per token
+# it gives overflow_step 26 and steps_fit 25. With a 4000 char cap
+# at 3.5 chars per token, analyze([4000]*200, 3.5, 65536,
+# prompt_overhead_tokens=2000) gives overflow_step 56 and
+# steps_fit 55. One cap-sized observation is ceil(10000/3.5) =
+# 2858 tokens, or 2500 tokens at 4.0 chars per token.
+# Assumptions, labeled: prompt overhead of 2000 tokens is an
+# assumption, not a measurement. Assistant replies aren't counted,
+# so every number above is optimistic and a real run fills up
+# sooner. This is also a worst case where every observation is
+# cap-sized; typical observations are smaller, so a typical run
+# fits far more steps than 22 before the window fills.
+# Why 20 and not 22: 22 is the optimistic ceiling, and it leaves
+# only 660 tokens of headroom (total 64876 of 65536), which doesn't
+# leave room for the uncounted assistant replies. At 20 steps the
+# same worst case totals 59160 tokens and leaves 6376 tokens of
+# headroom, about 319 tokens per step for replies. As an
+# illustrative sensitivity check, not a measurement, adding an
+# assumed 250 tokens per step of reply overhead moves overflow to
+# step 21 with 20 steps fitting. Picking 20 is judgment built on
+# that math, not a measured optimum.
+# Tradeoff: this trades away long legitimate runs. A run with
+# small observations could fit and succeed somewhere in steps 21
+# to 60 under F0 and still gets cut here. What would refute 20:
+# F7 runs hitting the step limit with plenty of window left, or
+# overflow still happening before step 20, which would mean the
+# limit is either too tight to help or too loose to stop the fill.
+# Interaction: if this runs with the 4000 char truncation, the
+# math changes completely, because overflow moves to step 56 in
+# the same model. A step limit of 20 would then sit far below the
+# window-fill point and would mostly just shorten runs, so don't
+# combine the two without redoing this math.
+# Diff proof: config_diff.py mini_F0_baseline.yaml
+# mini_F7_step_budget.yaml reports "Differing top-level keys (1):
+# agent" and "OK: 1 differing top-level key(s), limit is 1.", exit
+# code 0. config_diff.py counts top-level keys only, so the whole
+# agent block counts as one; the exact nested config line changed
+# is "  step_limit: 60" removed and "  step_limit: 20" added.
+# Header comments like these show in the diff but don't count
+# toward that limit, which was verified by rerunning
+# config_diff.py after this header was added.
+agent:
+  system_template: |
+    You are a helpful assistant that can interact with a computer.
+  instance_template: |
+    Please solve this issue: {{task}}
+
+    You can execute bash commands and edit files to implement the necessary changes.
+
+    ## Recommended Workflow
+
+    This workflow should be done step-by-step so that you can iterate on your changes and any possible problems.
+
+    1. Analyze the codebase by finding and reading relevant files
+
+    2. Create a script to reproduce the issue
+
+    3. Edit the source code to resolve the issue
+
+    4. Verify your fix works by running your script again
+
+    5. Test edge cases to ensure your fix is robust
+
+    6. Submit your changes and finish your work by issuing the following command: `echo COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT`.
+
+       Do not combine it with any other command. <important>After this command, you cannot continue working on this task.</important>
+
+    ## Command Execution Rules
+
+    You are operating in an environment where
+
+    1. You issue at least one command
+
+    2. The system executes the command(s) in a subshell
+
+    3. You see the result(s)
+
+    4. You write your next command(s)
+
+    Each response should include:
+
+    1. **Reasoning text** where you explain your analysis and plan
+
+    2. At least one tool call with your command
+
+    **CRITICAL REQUIREMENTS:**
+
+    - Your response SHOULD include reasoning text explaining what you're doing
+
+    - Your response MUST include AT LEAST ONE bash tool call
+
+    - Directory or environment variable changes are not persistent. Every action is executed in a new subshell.
+
+    - However, you can prefix any action with `MY_ENV_VAR=MY_VALUE cd /path/to/working/dir && ...` or write/load environment variables from files
+
+    - Submit your changes and finish your work by issuing the following command: `echo COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT`.
+
+    Do not combine it with any other command. <important>After this command, you cannot continue working on this task.</important>
+
+    Example of a CORRECT response: <example_response>
+
+    I need to understand the structure of the repository first. Let me check what files are in the current directory to get a better understanding of the codebase.
+
+    [Makes bash tool call with {"command": "ls -la"} as arguments]
+
+    </example_response>
+
+    <system_information>
+
+    {{system}} {{release}} {{version}} {{machine}}
+
+    </system_information>
+
+    ## Useful command examples
+
+    ### Create a new file:
+
+    ```bash
+    cat <<'EOF' > newfile.py
+    import numpy as np
+    hello = "world"
+    print(hello)
+    EOF
+    ```
+
+    ### Edit files with sed:
+
+    {%- if system == "Darwin" -%}
+    <important>
+    You are on MacOS. For all the below examples, you need to use `sed -i ''` instead of `sed -i`.
+    </important>
+    {%- endif -%}
+
+    ```bash
+    # Replace all occurrences
+    sed -i 's/old_string/new_string/g' filename.py
+
+    # Replace only first occurrence
+    sed -i 's/old_string/new_string/' filename.py
+
+    # Replace first occurrence on line 1
+    sed -i '1s/old_string/new_string/' filename.py
+
+    # Replace all occurrences in lines 1-10
+    sed -i '1,10s/old_string/new_string/g' filename.py
+    ```
+
+    ### View file content:
+
+    ```bash
+    # View specific lines with numbers
+    nl -ba filename.py | sed -n '10,20p'
+    ```
+
+    ### Any other command you want to run
+
+    ```bash
+    anything
+    ```
+  step_limit: 20
+  wall_time_limit_seconds: 1800
+environment:
+  timeout: 120
+model:
+  observation_template: |
+    {%- if output.output | length < 10000 -%}
+    {
+      "returncode": {{ output.returncode }},
+      "output": {{ output.output | tojson }}
+      {%- if output.exception_info %}, "exception_info": {{ output.exception_info | tojson }}{% endif %}
+    }
+    {%- else -%}
+    {
+      "returncode": {{ output.returncode }},
+      "output_head": {{ output.output[:5000] | tojson }},
+      "output_tail": {{ output.output[-5000:] | tojson }},
+      "elided_chars": {{ output.output | length - 10000 }},
+      "warning": "Output too long."
+      {%- if output.exception_info %}, "exception_info": {{ output.exception_info | tojson }}{% endif %}
+    }
+    {%- endif -%}
