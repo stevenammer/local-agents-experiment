@@ -139,3 +139,6 @@ Receipt gate v2, canary diff checker, receipt schema checker, repeat counter (11
 
 ## Round 29 additions
 overflow_by_step.py (lengths only; 39 tests). Run on real trajectories: overflow at 36 to 52 steps, 125K to 165K observation characters before it.
+
+## Round 30 additions
+obs_size_trend.py (lengths only; 34 tests). Real data: every run has a ~12K-char biggest observation; overflow tasks average 2.6K to 4.1K chars per observation, finishing tasks 1.4K to 2.3K.
