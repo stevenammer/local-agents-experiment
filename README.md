@@ -78,6 +78,10 @@ That wasn't a result. It was a broken ruler. So the rule now is "not yet" before
 
 I write the specs and judge what comes back. AI agents write most of the code.
 
+## Tools
+
+`meter_v2.py` (with `ratios.json`) adds the cache-write split, a per-model breakdown and a cost-unit proxy to the token meter; it matches `meter.py` on real sessions. `report_by_repo.py` builds the per-repo, per-lane table. Tests: `python3 -m unittest test_meter_v2 test_report_by_repo`. The cost ratios are recalled figures, marked unverified.
+
 ## License
 
 MIT.
