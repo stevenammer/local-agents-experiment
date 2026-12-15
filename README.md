@@ -177,3 +177,6 @@ batch_report.py (one joined line per task: vault result, patch size, minutes, ex
 Also added in docs: pre-declared readout plans for the window arms and for the read-files-in-slices arm, written before those runs were read.
 
 First window result (98304 vs 65536): 1 of 6 vault passes, overflow 2 of 6, one task ran into the 25 minute cap instead. Under the pre-declared plan that is "overflow moved, not fixed".
+
+## Window result, second point (screening, n=6)
+Window 131072 (control prompt, one change): overflow 0 of 6, all six tasks submitted, 2 of 6 vault passes (control band is 1 to 2 of 6), no task near the 25 minute cap. Window 98304 still overflowed on 2 of 6. So the window removes overflow, and what is left is a different shape: tasks that submit an empty patch after a long run. The model fit in memory at 131072 on the two free 15 GB GPUs (about 12.7 and 12.2 GB used after load).
