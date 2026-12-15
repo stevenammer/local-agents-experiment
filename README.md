@@ -180,3 +180,5 @@ First window result (98304 vs 65536): 1 of 6 vault passes, overflow 2 of 6, one 
 
 ## Window result, second point (screening, n=6)
 Window 131072 (control prompt, one change): overflow 0 of 6, all six tasks submitted, 2 of 6 vault passes (control band is 1 to 2 of 6), no task near the 25 minute cap. Window 98304 still overflowed on 2 of 6. So the window removes overflow, and what is left is a different shape: tasks that submit an empty patch after a long run. The model fit in memory at 131072 on the two free 15 GB GPUs (about 12.7 and 12.2 GB used after load).
+
+Correction on the window result: the pre-declared plan counts a rise in empty submits (3 of 6 against a baseline of 2) as harm-shaped, so the 131072 run reads as "overflow removed, empty submits up", not as a neutral result. Under the plan's rules that means no repeat and no combining it with another change to rescue it.
