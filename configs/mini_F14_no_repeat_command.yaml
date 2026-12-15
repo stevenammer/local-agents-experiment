@@ -1,0 +1,242 @@
+# UNTESTED: this config has not been run. Don't treat it as verified.
+# Base: agent.system_template, agent.instance_template, and
+# model.observation_template copied verbatim from
+# ~/workspace/night-queue6/out/MINI_DEFAULT_TEMPLATES.md (mini.yaml on
+# main, opened Dec 14, 2026, not pinned to a commit or tag).
+# UNTESTED / gap in the base: that templates file only contains those
+# three snippets. It doesn't contain the rest of mini.yaml (for example
+# any model name or other defaults), so those keys aren't invented
+# here and this file may not run standalone. That's unverified.
+# UNTESTED keys: agent.step_limit, agent.wall_time_limit_seconds, and
+# environment.timeout do not appear in the templates file. Their names
+# and values come from doc29 job 1 only, and their placement below
+# follows the dotted names in doc29. It isn't verified from the
+# templates file that mini-swe-agent reads these exact key names.
+# F14 no repeat command (queue 13 job 6, doc 37): UNTESTED
+# vs mini-swe-agent. This file hasn't been run, so don't
+# treat it as verified.
+# What: F0 plus one added instruction block in
+# agent.instance_template, placed after workflow step 6. It
+# tells the agent to check its own history before issuing a
+# command: if it has already run that exact command and
+# nothing relevant has changed since, it must not run it
+# again and must do something else instead. Re-running the
+# same tests or reproduction after an edit is explicitly
+# fine. Nothing else in the config values changes, and the
+# rest of the template text is copied verbatim from F0
+# (OPENED: ~/workspace/night-queue7/out/
+# mini_F0_baseline.yaml).
+# One reading is baked in and it's worth flagging: doc 37
+# says "if a command was already run with the same output,
+# do something else", but the agent can't know the next
+# output before it runs the command. So the rule here is
+# keyed on what the agent can actually check: same exact
+# command, and nothing in between that could change the
+# output. If a literal same-output rule is what's wanted,
+# this file doesn't implement it, and it's not clear a
+# prompt could.
+# Which failure shape it targets: the repeat loop, where the
+# agent runs the same search, the same file view, or the
+# same failing test again with nothing changed in between,
+# learns nothing new, and spends step and wall budget until
+# it ends in timeout, overflow, or a rushed submit. Duplicate
+# output also crowds the context, which can push earlier,
+# useful output out of view. Flag, don't smooth over: how
+# often that shape actually happens in these runs is
+# NOT OPENED here. Doc 37 (OPENED) doesn't report a repeat
+# count, and the trajectories weren't OPENED for this job,
+# so this arm targets a hypothesized shape, not a counted
+# one. The cheapest check before spending a run on F14 is
+# counting exact command repeats in the trajectories already
+# on hand. If repeats are rare, F14 can't show much either
+# way, and a flat result wouldn't refute anything.
+# This is a prompt change, and only a prompt change.
+# Nothing enforces it. There's no code here that remembers
+# past commands, blocks a repeat, or even shows the agent a
+# list of what it has run. The model has to recall its own
+# history from the trajectory, and on long runs the earlier
+# commands may already be truncated or elided, so the rule
+# is hardest to follow exactly where loops cost the most.
+# What could go wrong: the rule can block legitimate
+# re-runs. Output can change for reasons the agent can't
+# see, a test can be flaky or timing-sensitive, and
+# re-reading a file after losing context can be the right
+# move. The agent can also dodge the rule by paraphrasing,
+# adding a trivial flag or a different path spelling, so
+# exact repeats fall while the loop continues in disguise.
+# Read the other way, an agent that takes the rule broadly
+# may avoid re-running tests after an edit, which is the
+# one repeat it most needs, or may churn: novelty for its
+# own sake, wandering to new files, or making a premature
+# edit just to have something different to do. Steps saved
+# from repeats could be spent on worse exploration, and the
+# shape count could move from timeout to wrong patch with
+# no gain in vault pass.
+# What would refute it: F14 runs where the exact-repeat
+# count doesn't fall, which would mean the prompt isn't
+# being followed, or where repeats fall but timeout,
+# overflow, or wrong patch rise and vault pass doesn't
+# move. That read needs a repeat count defined before the
+# run, for example exact command string matches within one
+# trajectory, or the claim stays UNTESTED. n=6 is screening,
+# so either read is a signal, not evidence.
+# Diff proof: config_diff.py mini_F0_baseline.yaml
+# mini_F14_no_repeat_command.yaml reports
+# "Differing top-level keys (1): agent" and "OK: 1 differing
+# top-level key(s), limit is 1.", exit code 0. It was rerun
+# after this header was added and reported the same lines,
+# since comment-only lines don't count toward the limit.
+# config_diff.py counts top-level keys only, so the whole
+# agent block counts as one; the exact nested change is the
+# added no-repeat-command block after workflow step 6, and
+# no config line is removed. Both files also parse as YAML
+# (checked locally Dec 15, 2026); that doesn't mean the
+# config runs standalone, which stays UNTESTED.
+agent:
+  system_template: |
+    You are a helpful assistant that can interact with a computer.
+  instance_template: |
+    Please solve this issue: {{task}}
+
+    You can execute bash commands and edit files to implement the necessary changes.
+
+    ## Recommended Workflow
+
+    This workflow should be done step-by-step so that you can iterate on your changes and any possible problems.
+
+    1. Analyze the codebase by finding and reading relevant files
+
+    2. Create a script to reproduce the issue
+
+    3. Edit the source code to resolve the issue
+
+    4. Verify your fix works by running your script again
+
+    5. Test edge cases to ensure your fix is robust
+
+    6. Submit your changes and finish your work by issuing the following command: `echo COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT`.
+
+       Do not combine it with any other command. <important>After this command, you cannot continue working on this task.</important>
+
+    ## Don't repeat a command that already gave its answer
+
+    Before you issue a command, check whether you've already run that exact command in this task. If you have, and nothing relevant has changed since (you haven't edited a file, changed directory, or changed anything the command reads), don't run it again. It'll give you the same output you already have, and you'll have spent a step learning nothing.
+
+    Do something else instead: read a different file, search for a different name, narrow the search, edit the code, or state what the earlier output ruled out and what you'll try next. If you're stuck, say what's blocking you and pick the smallest new check that could unblock you.
+
+    Re-running is fine when something has changed: running the same tests or the same reproduction again after you've edited code is exactly what you should do, and so is checking `git diff --stat` again after a further edit. The rule is only against repeats where nothing in between could change the output.
+
+    ## Command Execution Rules
+
+    You are operating in an environment where
+
+    1. You issue at least one command
+
+    2. The system executes the command(s) in a subshell
+
+    3. You see the result(s)
+
+    4. You write your next command(s)
+
+    Each response should include:
+
+    1. **Reasoning text** where you explain your analysis and plan
+
+    2. At least one tool call with your command
+
+    **CRITICAL REQUIREMENTS:**
+
+    - Your response SHOULD include reasoning text explaining what you're doing
+
+    - Your response MUST include AT LEAST ONE bash tool call
+
+    - Directory or environment variable changes are not persistent. Every action is executed in a new subshell.
+
+    - However, you can prefix any action with `MY_ENV_VAR=MY_VALUE cd /path/to/working/dir && ...` or write/load environment variables from files
+
+    - Submit your changes and finish your work by issuing the following command: `echo COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT`.
+
+    Do not combine it with any other command. <important>After this command, you cannot continue working on this task.</important>
+
+    Example of a CORRECT response: <example_response>
+
+    I need to understand the structure of the repository first. Let me check what files are in the current directory to get a better understanding of the codebase.
+
+    [Makes bash tool call with {"command": "ls -la"} as arguments]
+
+    </example_response>
+
+    <system_information>
+
+    {{system}} {{release}} {{version}} {{machine}}
+
+    </system_information>
+
+    ## Useful command examples
+
+    ### Create a new file:
+
+    ```bash
+    cat <<'EOF' > newfile.py
+    import numpy as np
+    hello = "world"
+    print(hello)
+    EOF
+    ```
+
+    ### Edit files with sed:
+
+    {%- if system == "Darwin" -%}
+    <important>
+    You are on MacOS. For all the below examples, you need to use `sed -i ''` instead of `sed -i`.
+    </important>
+    {%- endif -%}
+
+    ```bash
+    # Replace all occurrences
+    sed -i 's/old_string/new_string/g' filename.py
+
+    # Replace only first occurrence
+    sed -i 's/old_string/new_string/' filename.py
+
+    # Replace first occurrence on line 1
+    sed -i '1s/old_string/new_string/' filename.py
+
+    # Replace all occurrences in lines 1-10
+    sed -i '1,10s/old_string/new_string/g' filename.py
+    ```
+
+    ### View file content:
+
+    ```bash
+    # View specific lines with numbers
+    nl -ba filename.py | sed -n '10,20p'
+    ```
+
+    ### Any other command you want to run
+
+    ```bash
+    anything
+    ```
+  step_limit: 60
+  wall_time_limit_seconds: 1800
+environment:
+  timeout: 120
+model:
+  observation_template: |
+    {%- if output.output | length < 10000 -%}
+    {
+      "returncode": {{ output.returncode }},
+      "output": {{ output.output | tojson }}
+      {%- if output.exception_info %}, "exception_info": {{ output.exception_info | tojson }}{% endif %}
+    }
+    {%- else -%}
+    {
+      "returncode": {{ output.returncode }},
+      "output_head": {{ output.output[:5000] | tojson }},
+      "output_tail": {{ output.output[-5000:] | tojson }},
+      "elided_chars": {{ output.output | length - 10000 }},
+      "warning": "Output too long."
+      {%- if output.exception_info %}, "exception_info": {{ output.exception_info | tojson }}{% endif %}
+    }
+    {%- endif -%}

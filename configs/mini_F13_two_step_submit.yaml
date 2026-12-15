@@ -1,0 +1,249 @@
+# UNTESTED: this config has not been run. Don't treat it as verified.
+# Base: agent.system_template, agent.instance_template, and
+# model.observation_template copied verbatim from
+# ~/workspace/night-queue6/out/MINI_DEFAULT_TEMPLATES.md (mini.yaml on
+# main, opened Dec 14, 2026, not pinned to a commit or tag).
+# UNTESTED / gap in the base: that templates file only contains those
+# three snippets. It doesn't contain the rest of mini.yaml (for example
+# any model name or other defaults), so those keys aren't invented
+# here and this file may not run standalone. That's unverified.
+# UNTESTED keys: agent.step_limit, agent.wall_time_limit_seconds, and
+# environment.timeout do not appear in the templates file. Their names
+# and values come from doc29 job 1 only, and their placement below
+# follows the dotted names in doc29. It isn't verified from the
+# templates file that mini-swe-agent reads these exact key names.
+# F13 two-step submit (queue 13 job 5, doc 37): UNTESTED vs
+# mini-swe-agent. This file hasn't been run, so don't treat
+# it as verified.
+# What: F0 plus one added instruction block in
+# agent.instance_template, placed after workflow step 6. It
+# makes submitting two separate steps: first run
+# `git diff --stat` on its own, once, and read the output;
+# only if that output is non-empty, confirm that in the
+# reasoning text and then issue the submit command on its
+# own. If the diff is empty, the agent must not submit and
+# must go back and implement the described behavior. Nothing
+# else in the config values changes, and the rest of the
+# template text is copied verbatim from F0 (OPENED:
+# ~/workspace/night-queue7/out/mini_F0_baseline.yaml).
+# One reading is baked in and it's worth flagging: "once"
+# means once per submit attempt. An empty diff sends the
+# agent back to work, and the next submit attempt gets a
+# fresh step one. A stricter once-ever reading would leave
+# the agent with no legal way to submit after one empty
+# check, so it isn't the reading used here. If that stricter
+# reading is what's wanted, this file doesn't implement it.
+# Why: doc 37 (OPENED) reports clean submit with an empty
+# patch on T3 and T5 in both v5 and v8, so the empties are
+# stable across the repeat on those two tasks, at n=6
+# screening. That's a signal, not evidence. This arm targets
+# that shape procedurally: it doesn't tell the agent what to
+# fix, it just puts a check the agent has to look at between
+# "I'm done" and the submit command. Why the agent submits
+# empty in the first place is UNTESTED; the trajectories
+# weren't OPENED for this job, so don't read a motive into
+# it. If the agent already knows the patch is empty and
+# submits anyway, a check it can see coming may not stop it.
+# Interaction with F4: don't combine F13 and F4 in one run.
+# F4 (OPENED: ~/workspace/night-queue9/out/
+# mini_F4_must_edit.yaml) already tells the agent it must
+# change at least one non-test file, must show
+# `git diff --stat` before submitting, and must implement
+# the described behavior even if the visible tests pass.
+# F13 overlaps that middle instruction and adds only the
+# strict order, the once-per-attempt count, and the explicit
+# confirm step. It's also weaker than F4 in one way: F13
+# only asks for a non-empty diff, so a test-only or cosmetic
+# change passes its gate, where F4's wording wouldn't count
+# that as done. Run together, you couldn't tell which
+# instruction moved the shape count, the two diff
+# instructions could read as conflicting counts, and the
+# longer prompt would itself be a second change. So F13 and
+# F4 are separate arms against F0, and any comparison
+# between them is still n=6 screening.
+# This is a prompt change, and only a prompt change.
+# Nothing enforces it. There's no code here that runs the
+# diff, blocks the submit command after an empty output, or
+# checks the confirmation text. The model can skip step one,
+# combine both steps, confirm a diff it didn't look at, or
+# submit after an empty output, and none of that would show
+# up as a config error.
+# What could go wrong beyond that: `git diff --stat` has
+# blind spots. Checked locally in a scratch repo on Dec 15,
+# 2026: an untracked new file alone gives empty output, and
+# a staged-only change alone also gives empty output, so an
+# agent whose real fix is a new file could be told it hasn't
+# changed anything and loop or undo good work. Whether the
+# harness tree behaves the same way is NOT OPENED here. A
+# token edit also satisfies the gate, so empty submits could
+# turn into token-edit submits that look like attempts and
+# still don't get a vault pass. Each submit attempt costs
+# at least one extra step, and an agent that keeps hitting
+# an empty diff could burn its step or wall budget and end
+# in timeout or overflow instead. That's a shape swap, not
+# a gain, unless vault pass moves too.
+# What would refute it: F13 runs that still clean-submit
+# empty on T3 and T5, or runs where the empties vanish but
+# timeout, overflow, or token edits rise by about the same
+# count with no gain in vault pass. n=6 is screening, so
+# either read is a signal, not evidence.
+# Diff proof: config_diff.py mini_F0_baseline.yaml
+# mini_F13_two_step_submit.yaml reports
+# "Differing top-level keys (1): agent" and "OK: 1 differing
+# top-level key(s), limit is 1.", exit code 0. It was rerun
+# after this header was added and reported the same lines,
+# since comment-only lines don't count toward the limit.
+# config_diff.py counts top-level keys only, so the whole
+# agent block counts as one; the exact nested change is the
+# added two-step submit block after workflow step 6, and no
+# config line is removed. Both files also parse as YAML
+# (checked locally Dec 15, 2026); that doesn't mean the
+# config runs standalone, which stays UNTESTED.
+agent:
+  system_template: |
+    You are a helpful assistant that can interact with a computer.
+  instance_template: |
+    Please solve this issue: {{task}}
+
+    You can execute bash commands and edit files to implement the necessary changes.
+
+    ## Recommended Workflow
+
+    This workflow should be done step-by-step so that you can iterate on your changes and any possible problems.
+
+    1. Analyze the codebase by finding and reading relevant files
+
+    2. Create a script to reproduce the issue
+
+    3. Edit the source code to resolve the issue
+
+    4. Verify your fix works by running your script again
+
+    5. Test edge cases to ensure your fix is robust
+
+    6. Submit your changes and finish your work by issuing the following command: `echo COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT`.
+
+       Do not combine it with any other command. <important>After this command, you cannot continue working on this task.</important>
+
+    ## Two-step submit: check the diff first
+
+    Submitting takes two separate steps, in this order, every time you think you're done.
+
+    Step one: run `git diff --stat` on its own, once, and read the output. Don't combine it with the submit command or with anything else. If the output is empty, you haven't changed anything yet, so don't submit. Go back, find the behavior the task describes, and implement it. Only when you're ready to try submitting again do you run `git diff --stat` once more as a new step one.
+
+    Step two: only if step one's output was non-empty, confirm in your reasoning text that the diff is non-empty and names the files you meant to change. Then, as a separate command on its own, issue the submit command: `echo COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT`. Don't combine it with any other command. <important>After this command, you cannot continue working on this task.</important>
+
+    ## Command Execution Rules
+
+    You are operating in an environment where
+
+    1. You issue at least one command
+
+    2. The system executes the command(s) in a subshell
+
+    3. You see the result(s)
+
+    4. You write your next command(s)
+
+    Each response should include:
+
+    1. **Reasoning text** where you explain your analysis and plan
+
+    2. At least one tool call with your command
+
+    **CRITICAL REQUIREMENTS:**
+
+    - Your response SHOULD include reasoning text explaining what you're doing
+
+    - Your response MUST include AT LEAST ONE bash tool call
+
+    - Directory or environment variable changes are not persistent. Every action is executed in a new subshell.
+
+    - However, you can prefix any action with `MY_ENV_VAR=MY_VALUE cd /path/to/working/dir && ...` or write/load environment variables from files
+
+    - Submit your changes and finish your work by issuing the following command: `echo COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT`.
+
+    Do not combine it with any other command. <important>After this command, you cannot continue working on this task.</important>
+
+    Example of a CORRECT response: <example_response>
+
+    I need to understand the structure of the repository first. Let me check what files are in the current directory to get a better understanding of the codebase.
+
+    [Makes bash tool call with {"command": "ls -la"} as arguments]
+
+    </example_response>
+
+    <system_information>
+
+    {{system}} {{release}} {{version}} {{machine}}
+
+    </system_information>
+
+    ## Useful command examples
+
+    ### Create a new file:
+
+    ```bash
+    cat <<'EOF' > newfile.py
+    import numpy as np
+    hello = "world"
+    print(hello)
+    EOF
+    ```
+
+    ### Edit files with sed:
+
+    {%- if system == "Darwin" -%}
+    <important>
+    You are on MacOS. For all the below examples, you need to use `sed -i ''` instead of `sed -i`.
+    </important>
+    {%- endif -%}
+
+    ```bash
+    # Replace all occurrences
+    sed -i 's/old_string/new_string/g' filename.py
+
+    # Replace only first occurrence
+    sed -i 's/old_string/new_string/' filename.py
+
+    # Replace first occurrence on line 1
+    sed -i '1s/old_string/new_string/' filename.py
+
+    # Replace all occurrences in lines 1-10
+    sed -i '1,10s/old_string/new_string/g' filename.py
+    ```
+
+    ### View file content:
+
+    ```bash
+    # View specific lines with numbers
+    nl -ba filename.py | sed -n '10,20p'
+    ```
+
+    ### Any other command you want to run
+
+    ```bash
+    anything
+    ```
+  step_limit: 60
+  wall_time_limit_seconds: 1800
+environment:
+  timeout: 120
+model:
+  observation_template: |
+    {%- if output.output | length < 10000 -%}
+    {
+      "returncode": {{ output.returncode }},
+      "output": {{ output.output | tojson }}
+      {%- if output.exception_info %}, "exception_info": {{ output.exception_info | tojson }}{% endif %}
+    }
+    {%- else -%}
+    {
+      "returncode": {{ output.returncode }},
+      "output_head": {{ output.output[:5000] | tojson }},
+      "output_tail": {{ output.output[-5000:] | tojson }},
+      "elided_chars": {{ output.output | length - 10000 }},
+      "warning": "Output too long."
+      {%- if output.exception_info %}, "exception_info": {{ output.exception_info | tojson }}{% endif %}
+    }
+    {%- endif -%}

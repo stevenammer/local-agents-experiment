@@ -130,3 +130,6 @@ Design notes: `SPEC_FED_ARM_DESIGN.md` (packet rules, token accounting, refutati
 
 ## Round 25 additions
 Matrix, variance, must-edit, first-edit, patch-overlap and digest tools with tests (282 tests in this round, 1054 across the repo). Two one-change prompt configs (F11 repro-first, F12 plan-then-edit; config_diff shows one differing key each, both untested on a run). F4 readout plan written before the v9 result came back, plus a review of the F4 insertion routine and a re-ranked arm list. Screening only: n=6 gives signals, not evidence.
+
+## Round 26 additions
+Readout script for the F4 plan, empty-patch cause split, stable-set report, receipt gate, and two more one-change configs (F13 two-step submit, F14 no-repeat command), each one differing key, untested on a run. 1120 tests across the repo. Known gap: real run receipts don't record model or window, so the receipt gate rejects them on those two fields until it reads the canary constants instead.
