@@ -145,3 +145,6 @@ obs_size_trend.py (lengths only; 34 tests). Real data: every run has a ~12K-char
 
 ## Round 31 additions
 obs_size_trend.py v2 (histogram, skips non-trajectory JSON; 46 tests). Real data: overflow tasks hold 5 to 7 observations of 10K+ characters, finishing tasks 1 to 2. (This corrects an earlier note that said overflow was not driven by large observations.)
+
+## Round 32 additions
+top_obs_commands.py (counts and first word only; 48 tests). Real data: the biggest observations are whole-file cat output, sometimes the same file twice.
