@@ -51,8 +51,17 @@ Fractions are of the summed step seconds. If the receipt also
 carries a total that doesn't match the sum, that gap isn't
 shown, because which total field is real isn't known yet.
 
-Step labels are truncated to 80 chars in the report. No task
-text is printed; per-task rows aren't read at all.
+Step labels are truncated to 80 chars in the report, with
+control characters escaped so a label can't forge extra report
+lines. No task text is printed; per-task rows aren't read at
+all. Underscores and hyphens in labels count as spaces for
+bucket matching, so "server_load" and "warm-up" bucket the same
+as their spaced forms. A duration field that's present but
+unusable (text, negative, NaN), or two duration fields that
+disagree, is an error rather than a silent fallback to another
+field. Two step-list keys that disagree, and duplicate keys in
+the JSON file, are errors too. Totals that overflow float range
+are an error, not inf or nan in the report.
 
 Exit codes: 0 = table printed
 Exit codes: 2 = bad input (unreadable file, no timed steps found, a step with no usable seconds)
@@ -105,16 +114,50 @@ def _number(value):
     return None
 
 
-def _step_seconds(step):
-    for key in SECOND_KEYS:
-        value = _number(step.get(key))
-        if value is not None:
-            return value
-    for key in MINUTE_KEYS:
-        value = _number(step.get(key))
-        if value is not None:
-            return value * 60.0
-    return None
+def _step_seconds(step, label):
+    """Seconds for one step, or raise on corrupt duration fields.
+
+    A field that's present and not null has to be usable, and
+    every present field has to agree. The old code took the
+    first usable field, so {"sec": -5, "minutes": 2} silently
+    reported 120 seconds and hid a corrupt receipt.
+    """
+    found = []
+    for key, scale in ([(key, 1.0) for key in SECOND_KEYS]
+                       + [(key, 60.0) for key in MINUTE_KEYS]):
+        if key not in step or step[key] is None:
+            continue
+        value = _number(step[key])
+        if value is None:
+            raise ValueError(
+                f"step '{label[:80]}' has an unusable {key} "
+                f"value {step[key]!r}; durations have to be "
+                "finite numbers at or above zero")
+        seconds = value * scale
+        if not math.isfinite(seconds):
+            raise ValueError(
+                f"step '{label[:80]}' duration overflows float "
+                "range, so it can't be reported honestly")
+        found.append((key, seconds))
+    if not found:
+        return None
+    first_key, first = found[0]
+    for key, seconds in found[1:]:
+        if not math.isclose(seconds, first, rel_tol=1e-9,
+                            abs_tol=1e-9):
+            raise ValueError(
+                f"step '{label[:80]}' has disagreeing duration "
+                f"fields: {first_key} says {first} seconds and "
+                f"{key} says {seconds} seconds")
+    return first
+
+
+def _clean_label(label):
+    """Label safe to print on one report line."""
+    cleaned = "".join(
+        char if char.isprintable() else f"\\x{ord(char):02x}"
+        for char in label)
+    return cleaned[:80]
 
 
 def steps_of(data):
@@ -123,10 +166,24 @@ def steps_of(data):
     if isinstance(data, list):
         raw = data
     elif isinstance(data, dict):
-        for key in STEP_LIST_KEYS:
-            if isinstance(data.get(key), (list, dict)):
-                raw = data[key]
-                break
+        present = [key for key in STEP_LIST_KEYS if key in data]
+        usable = [key for key in present
+                  if isinstance(data[key], (list, dict))]
+        bad = [key for key in present
+               if data[key] is not None
+               and not isinstance(data[key], (list, dict))]
+        if bad:
+            raise ValueError(
+                f"{bad[0]!r} isn't a list or object of "
+                "steps, so its timed steps can't be read")
+        if len(usable) > 1 and any(
+                data[key] != data[usable[0]] for key in usable[1:]):
+            raise ValueError(
+                "the receipt carries disagreeing step lists "
+                f"under {', '.join(usable)}, so which one is "
+                "real can't be guessed")
+        if usable:
+            raw = data[usable[0]]
     if raw is None:
         raise ValueError(
             "can't find timed steps: expected a steps (or "
@@ -134,9 +191,13 @@ def steps_of(data):
             "name and sec, a steps object mapping name to sec, "
             "or a top-level list of step objects")
     if isinstance(raw, dict):
-        raw = [{"name": label,
-                **(value if isinstance(value, dict)
-                   else {"sec": value})}
+        # The mapping key is the label. It wins over any name
+        # inside the value, which used to silently rebucket the
+        # step under a different label.
+        raw = [{**(value if isinstance(value, dict)
+                   else {"sec": value}),
+                "name": label if isinstance(label, str)
+                else str(label)}
                for label, value in raw.items()]
     steps = []
     for index, step in enumerate(raw):
@@ -149,13 +210,14 @@ def steps_of(data):
                       and step[key].strip()), None)
         if label is None:
             label = f"step {index + 1}"
-        seconds = _step_seconds(step)
+        label = label.strip()
+        seconds = _step_seconds(step, label)
         if seconds is None:
             raise ValueError(
-                f"step '{label[:80]}' has no usable seconds "
+                f"step '{_clean_label(label)}' has no usable seconds "
                 "field (looked for "
                 + ", ".join(SECOND_KEYS + MINUTE_KEYS) + ")")
-        steps.append((label.strip(), seconds))
+        steps.append((label, seconds))
     if not steps:
         raise ValueError("the steps list is empty, so there's "
                          "no timeline to report")
@@ -163,7 +225,13 @@ def steps_of(data):
 
 
 def bucket_of(label):
-    lowered = label.lower()
+    if not isinstance(label, str):
+        return "other"
+    # Labels in receipts are often snake_case or hyphenated.
+    # Word boundaries don't fire next to "_" (it's a word
+    # character), so "server_load" used to land in other.
+    lowered = re.sub(r"[_\-]+", " ", label.lower())
+    lowered = lowered.replace("\u200b", "").replace("\ufeff", "")
     for bucket, pattern in KEYWORD_RES:
         if pattern.search(lowered):
             return bucket
@@ -178,10 +246,15 @@ def timeline(data):
     for label, secs in steps:
         bucket = bucket_of(label)
         seconds[bucket] += secs
-        listing.append({"label": label[:80], "bucket": bucket,
+        listing.append({"label": _clean_label(label),
+                        "bucket": bucket,
                         "seconds": secs,
                         "minutes": round(secs / 60.0, 3)})
     total = sum(seconds.values())
+    if not math.isfinite(total):
+        raise ValueError(
+            "the step seconds add up past float range, so "
+            "fractions can't be reported honestly")
     buckets = [{
         "bucket": bucket,
         "seconds": seconds[bucket],
@@ -217,6 +290,22 @@ def format_report(result):
     return "\n".join(lines) + "\n"
 
 
+def _no_duplicate_keys(pairs):
+    """json object hook: duplicate keys are corrupt input.
+
+    Plain json.loads keeps the last value and drops the rest,
+    so {"sec": 60, "sec": 9999} would report one of them with
+    no hint the other existed.
+    """
+    obj = {}
+    for key, value in pairs:
+        if key in obj:
+            raise ValueError(
+                f"duplicate key {key!r} in the receipt JSON")
+        obj[key] = value
+    return obj
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(
         description="Table of where the minutes went in a "
@@ -228,7 +317,8 @@ def main(argv=None):
     args = parser.parse_args(argv)
     try:
         data = json.loads(
-            Path(args.receipt).read_text(encoding="utf-8"))
+            Path(args.receipt).read_text(encoding="utf-8-sig"),
+            object_pairs_hook=_no_duplicate_keys)
         result = timeline(data)
     except (OSError, ValueError) as error:
         print(f"error: {error}", file=sys.stderr)

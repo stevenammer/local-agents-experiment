@@ -89,5 +89,129 @@ class BatchTimelineTests(unittest.TestCase):
         self.assertEqual(tool.main(["/nope.json"]), 2)
 
 
+
+class TestQueue12Crosschecks(unittest.TestCase):
+    """Edge cases from the queue 12 review (job 22)."""
+
+    def test_doc36_minutes_shape(self):
+        # Sanitized shape only: batch minutes 43, 51, 90, 75.
+        result = tool.timeline({"steps": [
+            {"name": f"batch T{i}", "minutes": minutes}
+            for i, minutes in enumerate((43, 51, 90, 75), 1)]})
+        self.assertEqual(result["total_minutes"], 259.0)
+        self.assertEqual(bucket(result, "batch")["fraction"], 1.0)
+
+    def test_snake_and_hyphen_labels_bucket(self):
+        self.assertEqual(tool.bucket_of("server_load"),
+                         "server load")
+        self.assertEqual(tool.bucket_of("warm-up"), "server load")
+        self.assertEqual(tool.bucket_of("speed_test"),
+                         "speed test")
+        self.assertEqual(tool.bucket_of("batch_run"), "batch")
+        self.assertEqual(tool.bucket_of("load_model"),
+                         "server load")
+
+    def test_keyword_lookalikes_stay_other(self):
+        for label in ("rebuild", "makefile", "runtime",
+                      "taskforce", "downloaded"):
+            self.assertEqual(tool.bucket_of(label), "other", label)
+
+    def test_bucket_of_bad_type(self):
+        self.assertEqual(tool.bucket_of(None), "other")
+        self.assertEqual(tool.bucket_of(42), "other")
+
+    def test_label_newline_cannot_forge_report_lines(self):
+        result = tool.timeline({"steps": [
+            {"name": "build\nFAKE total 999", "sec": 60}]})
+        report = tool.format_report(result)
+        self.assertNotIn("\nFAKE", report)
+        self.assertIn("\\x0a", report)
+        self.assertNotIn("\n", result["steps"][0]["label"])
+
+    def test_label_escape_sequence_is_escaped(self):
+        result = tool.timeline({"steps": [
+            {"name": "\x1b[31mbuild", "sec": 60}]})
+        self.assertNotIn("\x1b", result["steps"][0]["label"])
+
+    def test_unusable_duration_field_does_not_fall_back(self):
+        for step in ({"name": "build", "sec": -5, "minutes": 2},
+                     {"name": "build", "sec": "600", "minutes": 2},
+                     {"name": "build", "sec": True, "minutes": 2},
+                     {"name": "build", "sec": float("nan"),
+                      "minutes": 2}):
+            with self.assertRaises(ValueError):
+                tool.timeline({"steps": [step]})
+
+    def test_null_duration_field_falls_back(self):
+        result = tool.timeline({"steps": [
+            {"name": "build", "sec": None, "minutes": 2}]})
+        self.assertEqual(result["total_seconds"], 120.0)
+
+    def test_disagreeing_duration_fields_raise(self):
+        with self.assertRaises(ValueError):
+            tool.timeline({"steps": [
+                {"name": "build", "sec": 60, "seconds": 9999}]})
+        result = tool.timeline({"steps": [
+            {"name": "build", "sec": 120, "minutes": 2}]})
+        self.assertEqual(result["total_seconds"], 120.0)
+
+    def test_overflow_totals_raise_not_inf(self):
+        with self.assertRaises(ValueError):
+            tool.timeline({"steps": [
+                {"name": "build", "minutes": 1e308}]})
+        with self.assertRaises(ValueError):
+            tool.timeline({"steps": [
+                {"name": "build", "sec": 1e308},
+                {"name": "batch", "sec": 1e308}]})
+
+    def test_mapping_key_wins_over_inner_name(self):
+        result = tool.timeline({"steps": {
+            "build": {"name": "batch", "sec": 60}}})
+        self.assertEqual(bucket(result, "build")["seconds"], 60)
+        self.assertEqual(bucket(result, "batch")["seconds"], 0)
+
+    def test_disagreeing_step_list_keys_raise(self):
+        with self.assertRaises(ValueError):
+            tool.timeline({
+                "steps": [{"name": "build", "sec": 60}],
+                "timeline": [{"name": "batch", "sec": 60}]})
+        with self.assertRaises(ValueError):
+            tool.timeline({
+                "steps": 42,
+                "timeline": [{"name": "build", "sec": 60}]})
+
+    def test_empty_steps_with_timeline_raises(self):
+        with self.assertRaises(ValueError):
+            tool.timeline({
+                "steps": [],
+                "timeline": [{"name": "build", "sec": 60}]})
+
+    def test_duplicate_json_keys_exit_2(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "receipt.json"
+            path.write_text(
+                '{"steps": [{"name": "build", "sec": 60,'
+                ' "sec": 9999}]}')
+            self.assertEqual(tool.main([str(path)]), 2)
+
+    def test_bom_receipt_reads(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "receipt.json"
+            path.write_bytes(
+                b"\xef\xbb\xbf" + json.dumps(RECEIPT).encode())
+            self.assertEqual(tool.main([str(path)]), 0)
+
+    def test_json_nan_duration_exit_2(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "receipt.json"
+            path.write_text(
+                '{"steps": [{"name": "build", "sec": NaN}]}')
+            self.assertEqual(tool.main([str(path)]), 2)
+
+    def test_top_level_bad_types(self):
+        for bad in ("x", 42, None, True):
+            with self.assertRaises(ValueError):
+                tool.timeline(bad)
+
 if __name__ == "__main__":
     unittest.main()

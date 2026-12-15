@@ -87,5 +87,80 @@ class TestCli(unittest.TestCase):
         self.assertEqual(rs.main(["nope"]), 2)
 
 
+
+class TestQueue12Crosschecks(unittest.TestCase):
+    """Edge cases from the queue 12 review (job 22)."""
+
+    def test_doc36_shape_two_repeats_each(self):
+        # Sanitized shape only: counts 2, 1, 2, 2 out of 6.
+        text = rs.summarize([2, 1, 2, 2], 6)
+        self.assertIn("runs: 4", text)
+        self.assertIn("mean vault pass per run: 1.75 of 6", text)
+        self.assertIn("range across runs: 1 to 2", text)
+        self.assertIn("pooled: 7/24", text)
+
+    def test_bool_count_is_not_one(self):
+        with self.assertRaises(ValueError):
+            rs.summarize([True], 6)
+        with self.assertRaises(ValueError):
+            rs.summarize([1], True)
+
+    def test_float_count_is_value_error_not_type_error(self):
+        with self.assertRaises(ValueError):
+            rs.summarize([1.5], 6)
+        with self.assertRaises(ValueError):
+            rs.summarize([2.0], 6)
+        with self.assertRaises(ValueError):
+            rs.summarize([1], 6.0)
+
+    def test_text_and_none_counts(self):
+        for bad in ("12", None, 3, [None], ["1"]):
+            with self.assertRaises(ValueError):
+                rs.summarize(bad, 6)
+
+    def test_generator_counts_work(self):
+        text = rs.summarize(iter([1, 2]), 6)
+        self.assertIn("runs: 2", text)
+
+    def test_alpha_outside_open_interval(self):
+        for bad in (0, 1, -0.5, 2, float("nan"), float("inf"),
+                    True, "0.05"):
+            with self.assertRaises(ValueError):
+                rs.clopper_pearson(3, 6, alpha=bad)
+
+    def test_clopper_pearson_bad_types(self):
+        for k, n in ((1.5, 6), (True, 6), (3, 6.0), ("3", 6)):
+            with self.assertRaises(ValueError):
+                rs.clopper_pearson(k, n)
+
+    def test_large_pooled_count_does_not_overflow(self):
+        # The math.comb form raised OverflowError here.
+        low, high = rs.clopper_pearson(5000, 10000)
+        self.assertLess(low, 0.5)
+        self.assertGreater(high, 0.5)
+        self.assertAlmostEqual(low, 0.4902, places=3)
+        self.assertAlmostEqual(high, 0.5098, places=3)
+
+    def test_parse_counts_rejects_int_quirks(self):
+        for bad in (["1_0"], ["+1"], ["1.0"], ["1e1"], [""],
+                    ["1,,2"], [","], ["1;2"], [1], "1,2"):
+            with self.assertRaises(ValueError):
+                rs.parse_counts(bad)
+
+    def test_parse_counts_still_takes_spaces_and_minus(self):
+        self.assertEqual(rs.parse_counts([" 1 , 2 ", "-1"]),
+                         [1, 2, -1])
+        self.assertEqual(rs.parse_counts([]), [])
+
+    def test_cli_bad_count_forms_exit_2(self):
+        self.assertEqual(rs.main(["1_0"]), 2)
+        self.assertEqual(rs.main(["1,,2"]), 2)
+        self.assertEqual(rs.main(["-1"]), 2)
+        self.assertEqual(rs.main(["7"]), 2)
+
+    def test_all_zero_and_all_pass(self):
+        self.assertIn("pooled: 0/12", rs.summarize([0, 0], 6))
+        self.assertIn("pooled: 12/12", rs.summarize([6, 6], 6))
+
 if __name__ == "__main__":
     unittest.main()

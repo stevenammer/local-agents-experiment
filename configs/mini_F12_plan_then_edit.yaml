@@ -1,0 +1,215 @@
+# UNTESTED: this config has not been run. Don't treat it as verified.
+# Base: agent.system_template, agent.instance_template, and
+# model.observation_template copied verbatim from
+# ~/workspace/night-queue6/out/MINI_DEFAULT_TEMPLATES.md (mini.yaml on
+# main, opened Dec 14, 2026, not pinned to a commit or tag).
+# UNTESTED / gap in the base: that templates file only contains those
+# three snippets. It doesn't contain the rest of mini.yaml (for example
+# any model name or other defaults), so those keys aren't invented
+# here and this file may not run standalone. That's unverified.
+# UNTESTED keys: agent.step_limit, agent.wall_time_limit_seconds, and
+# environment.timeout do not appear in the templates file. Their names
+# and values come from doc29 job 1 only, and their placement below
+# follows the dotted names in doc29. It isn't verified from the
+# templates file that mini-swe-agent reads these exact key names.
+# F12 plan then edit (queue 12 job 10): UNTESTED vs
+# mini-swe-agent. This file hasn't been run, so don't
+# treat it as verified.
+# What: F0 plus one added instruction block in
+# agent.instance_template, placed after workflow step 6.
+# It says the first three steps are read-only, with no
+# file changes and no commands that change the working
+# tree, and the fourth step must be an edit attempt, the
+# best current fix even if it isn't finished. After step
+# four the order is free again. Nothing else in the
+# config values changes, and the rest of the template
+# text is copied verbatim from F0 (OPENED:
+# ~/workspace/night-queue7/out/mini_F0_baseline.yaml).
+# Why: doc 36 (OPENED) reports failure shapes that
+# include clean submit with an empty patch (v8 two, v7
+# one), overflow, and a timeout, at n=6 screening, so
+# those are signals, not evidence. This arm tests whether
+# forcing an early concrete edit, after a short forced
+# read, cuts the no-edit and late-edit shapes. It doesn't
+# target any one cause; if first edits already happen by
+# step four in the runs on hand, this arm can't show much,
+# and that baseline is UNTESTED here because the
+# trajectories weren't OPENED for this job.
+# This is a prompt change, and only a prompt change.
+# Nothing enforces it. There's no code here that counts
+# steps, blocks a write in steps one to three, or forces
+# a write on step four. The model can miscount its own
+# steps, edit early, keep reading past step four, or make
+# a token edit that changes nothing that matters, and
+# none of that would show up as a config error.
+# What could go wrong: premature edits are the main risk.
+# Three read steps may not be enough to understand the
+# task, so step four can lock in a wrong fix that later
+# steps defend instead of revisit. It can also waste
+# steps both ways: forced reading when the fix is already
+# obvious, and a forced edit when one more read would've
+# found the right file. Editing before understanding can
+# break working code, dirty the tree so later test output
+# is hard to read, and spend the step budget undoing
+# itself. A token edit to satisfy the instruction can
+# also make an empty-work run look like a real attempt.
+# What would refute it: F12 runs where first edits land
+# earlier but vault pass doesn't move and wrong-patch or
+# overflow shapes rise, or runs that ignore the step rule
+# so often that there's no treatment to read. n=6 is
+# screening, so either read is a signal, not evidence.
+# Diff proof: config_diff.py mini_F0_baseline.yaml
+# mini_F12_plan_then_edit.yaml reports
+# "Differing top-level keys (1): agent" and "OK: 1 differing
+# top-level key(s), limit is 1.", exit code 0.
+# config_diff.py counts top-level keys only, so the whole
+# agent block counts as one; the exact nested change is the
+# added instruction block after workflow step 6 and no
+# config line is removed. Header comments like these show
+# in the diff but don't count toward that limit, which was
+# verified by rerunning config_diff.py after this header
+# was added.
+agent:
+  system_template: |
+    You are a helpful assistant that can interact with a computer.
+  instance_template: |
+    Please solve this issue: {{task}}
+
+    You can execute bash commands and edit files to implement the necessary changes.
+
+    ## Recommended Workflow
+
+    This workflow should be done step-by-step so that you can iterate on your changes and any possible problems.
+
+    1. Analyze the codebase by finding and reading relevant files
+
+    2. Create a script to reproduce the issue
+
+    3. Edit the source code to resolve the issue
+
+    4. Verify your fix works by running your script again
+
+    5. Test edge cases to ensure your fix is robust
+
+    6. Submit your changes and finish your work by issuing the following command: `echo COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT`.
+
+       Do not combine it with any other command. <important>After this command, you cannot continue working on this task.</important>
+
+    ## Plan first, then edit on step four
+
+    Your first three steps are read-only. Use them to read the task, find the relevant files, and form a plan; don't edit, create, or delete any file in steps one to three, and don't run commands that change the working tree. Your fourth step must be an edit attempt: make your best current fix, even if it isn't finished, so there's a concrete change to test and revise. After step four you can read, edit, and test in whatever order the work needs.
+
+    ## Command Execution Rules
+
+    You are operating in an environment where
+
+    1. You issue at least one command
+
+    2. The system executes the command(s) in a subshell
+
+    3. You see the result(s)
+
+    4. You write your next command(s)
+
+    Each response should include:
+
+    1. **Reasoning text** where you explain your analysis and plan
+
+    2. At least one tool call with your command
+
+    **CRITICAL REQUIREMENTS:**
+
+    - Your response SHOULD include reasoning text explaining what you're doing
+
+    - Your response MUST include AT LEAST ONE bash tool call
+
+    - Directory or environment variable changes are not persistent. Every action is executed in a new subshell.
+
+    - However, you can prefix any action with `MY_ENV_VAR=MY_VALUE cd /path/to/working/dir && ...` or write/load environment variables from files
+
+    - Submit your changes and finish your work by issuing the following command: `echo COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT`.
+
+    Do not combine it with any other command. <important>After this command, you cannot continue working on this task.</important>
+
+    Example of a CORRECT response: <example_response>
+
+    I need to understand the structure of the repository first. Let me check what files are in the current directory to get a better understanding of the codebase.
+
+    [Makes bash tool call with {"command": "ls -la"} as arguments]
+
+    </example_response>
+
+    <system_information>
+
+    {{system}} {{release}} {{version}} {{machine}}
+
+    </system_information>
+
+    ## Useful command examples
+
+    ### Create a new file:
+
+    ```bash
+    cat <<'EOF' > newfile.py
+    import numpy as np
+    hello = "world"
+    print(hello)
+    EOF
+    ```
+
+    ### Edit files with sed:
+
+    {%- if system == "Darwin" -%}
+    <important>
+    You are on MacOS. For all the below examples, you need to use `sed -i ''` instead of `sed -i`.
+    </important>
+    {%- endif -%}
+
+    ```bash
+    # Replace all occurrences
+    sed -i 's/old_string/new_string/g' filename.py
+
+    # Replace only first occurrence
+    sed -i 's/old_string/new_string/' filename.py
+
+    # Replace first occurrence on line 1
+    sed -i '1s/old_string/new_string/' filename.py
+
+    # Replace all occurrences in lines 1-10
+    sed -i '1,10s/old_string/new_string/g' filename.py
+    ```
+
+    ### View file content:
+
+    ```bash
+    # View specific lines with numbers
+    nl -ba filename.py | sed -n '10,20p'
+    ```
+
+    ### Any other command you want to run
+
+    ```bash
+    anything
+    ```
+  step_limit: 60
+  wall_time_limit_seconds: 1800
+environment:
+  timeout: 120
+model:
+  observation_template: |
+    {%- if output.output | length < 10000 -%}
+    {
+      "returncode": {{ output.returncode }},
+      "output": {{ output.output | tojson }}
+      {%- if output.exception_info %}, "exception_info": {{ output.exception_info | tojson }}{% endif %}
+    }
+    {%- else -%}
+    {
+      "returncode": {{ output.returncode }},
+      "output_head": {{ output.output[:5000] | tojson }},
+      "output_tail": {{ output.output[-5000:] | tojson }},
+      "elided_chars": {{ output.output | length - 10000 }},
+      "warning": "Output too long."
+      {%- if output.exception_info %}, "exception_info": {{ output.exception_info | tojson }}{% endif %}
+    }
+    {%- endif -%}
