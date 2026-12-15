@@ -98,3 +98,6 @@ See `PROCESS.md` for how the experiment is actually run.
 
 ## Round 16 additions
 `CONTAMINATION_CHECKLIST.md`, `STEP_LIMIT_AND_TIMEOUT.md`, `CONTEXT_OVERFLOW_OPTIONS.md`, `HARNESS_EFFECTS_NOTES.md`, `local_splitter_tactics.md`, `ONE_PAGE_STATUS.md`, `test_vault_special_case.py` (needs `degenerate_patches.py`). Same caveat as before: written by a free chat model, items marked NOT OPENED or UNVERIFIED are leads.
+
+## Round 17 additions
+Tools (stdlib, with tests): `TRAJECTORY_ANALYZER.py`, `compare_runs.py`, `validate_receipt.py`, `patch_sanity.py`, `batch_summary.py`, `traj_tokens.py`. Notes: context budget table, Kaggle quota plan, llama.cpp server flags, model alternatives, Colab compute units, token accounting, prompt variants, retry/verify design, sampling sweep draft (not frozen), glossary, risk register, open decisions, ideas backlog, a mini-swe-agent config for the per-step meter arm (untested). Same caveat: written by a free chat model; NOT OPENED and UNVERIFIED marks are leads.

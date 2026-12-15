@@ -1,0 +1,88 @@
+# UNTESTED. I haven't run this config, and you shouldn't run it as-is.
+# It's based on the default mini.yaml shape as described in
+# MINI_METER_HOWTO.md (queue 2), which read the mini-swe-agent docs and
+# main-branch source on Dec 14, 2026 and is itself UNTESTED against a
+# live install. The meter line at the end of model.observation_template
+# is copied from that howto, appended after the JSON observation body.
+# The three limits the queue 4 job asked for are set explicitly:
+# agent.step_limit 60, environment.timeout 120, and
+# agent.wall_time_limit_seconds 1800.
+#
+# Keys I couldn't verify from the howto, flagged rather than guessed:
+# - agent.system_template and agent.instance_template: the howto names
+#   these keys but doesn't give the full shipped default text, and
+#   those templates carry the command-format instructions the agent
+#   depends on, so I won't invent them. The values below are
+#   UNVERIFIED placeholders. Copy the real text from your working
+#   config before running. The {{ task }} variable and the meter
+#   explanation sentence are the only parts grounded in the howto.
+# - model.model_name: the howto names it as a model config key but
+#   doesn't give your value. The placeholder below is UNVERIFIED.
+# - model.model_kwargs, any model class key, environment class, and
+#   environment.cwd: not specified in the howto, so they're omitted
+#   here rather than guessed. Their absence is UNVERIFIED against your
+#   install. Add whatever your working config has.
+# - agent.cost_limit 3.0: carried from the howto snippet, where it's
+#   the AgentConfig default. Doc 25 says cost_limit is inert on a
+#   local model, but I haven't verified that against your setup, so
+#   check it before you rely on it either way.
+# - agent.max_consecutive_format_errors 3: the default named in the
+#   howto, included so it's explicit, not because the job asked for it.
+# The observation truncation below is still the howto's 10,000 char
+# version. Doc 25 mentions testing 4,000 chars, but that change isn't
+# in this file because the job didn't ask for it here.
+# Smoke test on one cheap task first: per the howto, templates render
+# with StrictUndefined, so a wrong variable name fails loudly instead
+# of rendering blank. UNTESTED until you've done that.
+
+agent:
+  # UNVERIFIED placeholder, see header. Replace with the
+  # system_template from your working config. Don't run with this
+  # text in place.
+  system_template: |
+    UNVERIFIED PLACEHOLDER. Replace this whole value with the
+    system_template from your working mini-swe-agent config.
+  # UNVERIFIED placeholder, see header. Replace with the
+  # instance_template from your working config, keeping the meter
+  # sentence if you want it.
+  instance_template: |
+    UNVERIFIED PLACEHOLDER. Replace this whole value with the
+    instance_template from your working mini-swe-agent config.
+    {{ task }}
+    After each command you'll see a meter line with calls used, calls
+    left, cost so far, and elapsed seconds, so pace your work against
+    those numbers.
+  step_limit: 60
+  cost_limit: 3.0
+  wall_time_limit_seconds: 1800
+  max_consecutive_format_errors: 3
+
+environment:
+  # Seconds per command. This is the job's explicit value, replacing
+  # the howto snippet's 60.
+  timeout: 120
+
+model:
+  # UNVERIFIED placeholder, see header.
+  model_name: "UNVERIFIED_REPLACE_WITH_YOUR_MODEL_NAME"
+  # Body copied from the howto snippet, meter line appended at the
+  # end. Don't drop the JSON body and keep only the meter, or you'll
+  # lose the return code and the command output.
+  observation_template: |
+    {%- if output.output | length < 10000 -%}
+    {
+      "returncode": {{ output.returncode }},
+      "output": {{ output.output | tojson }}
+      {%- if output.exception_info %}, "exception_info": {{ output.exception_info | tojson }}{% endif %}
+    }
+    {%- else -%}
+    {
+      "returncode": {{ output.returncode }},
+      "output_head": {{ output.output[:5000] | tojson }},
+      "output_tail": {{ output.output[-5000:] | tojson }},
+      "elided_chars": {{ output.output | length - 10000 }},
+      "warning": "Output too long."
+      {%- if output.exception_info %}, "exception_info": {{ output.exception_info | tojson }}{% endif %}
+    }
+    {%- endif %}
+    [meter] call {{ n_model_calls }}{% if step_limit > 0 %} of {{ step_limit }}, {{ step_limit - n_model_calls }} left{% endif %} | cost ${{ "%.4f" | format(model_cost) }}{% if cost_limit > 0 %} of ${{ cost_limit }}{% endif %} | elapsed {{ elapsed_seconds }}s{% if wall_time_limit_seconds > 0 %}, {{ wall_time_limit_seconds - elapsed_seconds }}s left{% endif %}
