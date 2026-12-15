@@ -136,3 +136,6 @@ Readout script for the F4 plan, empty-patch cause split, stable-set report, rece
 
 ## Round 27 additions
 Receipt gate v2, canary diff checker, receipt schema checker, repeat counter (1189 tests across the repo). Two known gaps found on real data: the receipt gate can't find the model and window lines in real canary scripts, and the repeat counter appears to count each command twice on real trajectories (27 commands reported as 54). Both are queued for fixes; don't rely on either until then.
+
+## Round 29 additions
+overflow_by_step.py (lengths only; 39 tests). Run on real trajectories: overflow at 36 to 52 steps, 125K to 165K observation characters before it.
