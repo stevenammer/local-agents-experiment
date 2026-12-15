@@ -101,3 +101,6 @@ See `PROCESS.md` for how the experiment is actually run.
 
 ## Round 17 additions
 Tools (stdlib, with tests): `TRAJECTORY_ANALYZER.py`, `compare_runs.py`, `validate_receipt.py`, `patch_sanity.py`, `batch_summary.py`, `traj_tokens.py`. Notes: context budget table, Kaggle quota plan, llama.cpp server flags, model alternatives, Colab compute units, token accounting, prompt variants, retry/verify design, sampling sweep draft (not frozen), glossary, risk register, open decisions, ideas backlog, a mini-swe-agent config for the per-step meter arm (untested). Same caveat: written by a free chat model; NOT OPENED and UNVERIFIED marks are leads.
+
+## Round 18 additions
+`egress_check.py` (does the worker reach the network or fetch upstream code), `traj_diff.py`, `report_fill.py`, `power_table.py`, `planted_edit_check.py` (all with tests), plus notes on mini-swe-agent default templates, speculative decoding, prompt cache and slots, mounting a prebuilt binary as a Kaggle dataset, code-search tool options, an experiment calendar and more leads. Harness-number checks still rest on a mirror, not the primary paper body.
