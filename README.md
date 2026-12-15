@@ -82,6 +82,10 @@ I write the specs and judge what comes back. AI agents write most of the code.
 
 `meter_v2.py` (with `ratios.json`) adds the cache-write split, a per-model breakdown and a cost-unit proxy to the token meter; it matches `meter.py` on real sessions. `report_by_repo.py` builds the per-repo, per-lane table. Tests: `python3 -m unittest test_meter_v2 test_report_by_repo`. `ratios.json` holds recalled figures (unverified). `ratios_checked.json` is a re-check against the public pricing pages and shows cache-read prices differ by model (0.05x on some, 0.1x on most), so a single ratio overstates some runs. I have not yet re-opened those pages myself. `task_ledger.py` (tests: `python3 -m unittest test_task_ledger`) tracks which tasks have been looked at, so sealed tasks stay sealed.
 
+## Newer tools and notes
+
+`meter_v3.py` is the meter with per-model cache-read prices (re-run on one real Sonnet session: same 32,557 tokens, cost units 14,543.9 to 13,168.95). Note: with the real `ratios_checked.json` beside it, one test (Haiku 5.5 tier name) fails; with the built-in table all 25 pass. `stats_tools.py` has exact paired tests and intervals; `firewall_check.py` flags near-duplicates between candidate training data and task fixes. Notes written with a free chat model and spot-checked: `POLICY_CHECK.md`, `LICENSES.md`, `LITERATURE_VERIFIED.md`, `TUNING_NOTES.md`, `RISKS_AND_UNKNOWNS.md`, and the draft `PREREG_EXTENSIONS_DRAFT.md` (not frozen). Not all sources were re-opened by me.
+
 ## License
 
 MIT.
