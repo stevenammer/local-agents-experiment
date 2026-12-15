@@ -121,3 +121,9 @@ New tools (all with tests, 120 passing in this batch): `run_summary.py` (batch d
 New one-change configs (UNTESTED against the harness): F6 format forgiving, F7 step budget, and an F4+F6 combination that must not be pooled with one-change arms.
 
 Notes: format-error limit and litellm overflow mapping verified from source (version in the batch still unverified), Qwen tool-call format, 35B MoE server flags, sampling sweep plan, experiment menu, arm comparison plan v2, failure taxonomy v3, overclaim audit 3.
+
+## Round 24 additions
+
+New tools (all with tests, 172 passing in this batch, 817 across the repo): `patch_apply_check.py`, `submit_flow_probe.py`, `repeat_command_detector.py`, `observation_hog_report.py`, `batch_timeline.py`, `replicate_stats.py` (exact interval for pooled repeats), `run_summary_md.py`, `config_lint.py`, `exit_code_table.py`, `tool_index.py`. `batch_gate.py` and `trajectory_redactor.py` were hardened (more encodings, lookalikes, archives, built-in secret and task-id shapes); that is a deliberate behavior change, and one older test was updated to match.
+
+Design notes: `SPEC_FED_ARM_DESIGN.md` (packet rules, token accounting, refutation conditions) and `NEXT_THREE_BATCHES.md` (must-edit, step budget, control replicate). All UNTESTED recommendations. Batch 9 is the must-edit arm ported onto the 35B control (`kaggle_batch9/canary.py`): one prompt block added to the stock config, nothing else changed. It runs now; a result note will follow either way.

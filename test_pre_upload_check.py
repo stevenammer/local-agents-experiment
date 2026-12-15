@@ -158,13 +158,14 @@ class TrajectoryFailureTests(unittest.TestCase):
             self.assertNotIn("work-abc123", joined)
 
     def test_task_id_fails_only_with_regex(self):
-        trajectory = {"task": "TASK-1234", "messages": []}
+        # queue 11 redactor now flags built-in task id shapes by default (intended); this test uses a shape outside them
+        trajectory = {"task": "ZZQ7-1234", "messages": []}
         with tempfile.TemporaryDirectory() as tmp:
             staging = make_staging(tmp, trajectory=trajectory)
             passed, _sections = sections_by_name(staging)
             self.assertTrue(passed)
             passed, sections = sections_by_name(
-                staging, task_id_regex=r"TASK-[0-9]+")
+                staging, task_id_regex=r"ZZQ7-[0-9]+")
             self.assertFalse(passed)
             ok, lines = sections["trajectory_redactor"]
             self.assertFalse(ok)

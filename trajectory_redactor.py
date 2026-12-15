@@ -8,6 +8,9 @@ Usage:
     python3 trajectory_redactor.py trajectory.json --task-id-regex 'TASK-\d+'
     python3 trajectory_redactor.py trajectory.json --in-place
 
+Exit codes: 0 = redacted output written
+Exit codes: 2 = bad input or output error, nothing written
+
 The redacted JSON goes to stdout by default, or to --out. The input
 file isn't modified unless you pass --in-place, and --out pointing
 back at the input file is refused for the same reason: redaction is
@@ -26,17 +29,40 @@ dropped.
 
 Built-in categories, applied after your own patterns:
 
-- work_paths: absolute paths under /tmp/work-*, up to the next
+- secrets: common token shapes, such as cloud access keys,
+  GitHub tokens, JWTs, bearer and basic auth headers, private
+  key blocks, credentialed connection strings, and quoted
+  password assignments.
+- emails: addresses including plus tags and subdomains, and
+  the percent-encoded form (name%40example.com).
+- home_paths: /home/<user>/..., /Users/<user>/..., /root/...,
+  C:\\Users\\<user>\\..., ~/..., ~user/..., UNC paths, and the
+  escaped-slash and percent-encoded forms of the Unix ones,
+  up to the next whitespace or quote.
+- work_paths: absolute paths under /tmp/work-* or /tmp/work_*,
+  /private/tmp/work-*, and /var/folders/..., up to the next
   whitespace or quote.
 - hidden_tests: names shaped like test_...hidden... or
-  hidden_test.... This is a starting guess, not a guarantee: if
-  your hidden tests have real names, list them in a patterns file,
-  because this tool can't know them.
+  hidden_test..., in any letter case, with hyphens allowed.
+  This is a starting guess, not a guarantee: if your hidden
+  tests have real names, list them in a patterns file, because
+  this tool can't know them.
+- task_id_shapes: two narrow id shapes, TASK-<digits> and the
+  owner__repo-<digits> form. That's all: there isn't one shape
+  task ids all share, so yours may not match either. Supply
+  yours with --task-id-regex or as a category in the patterns
+  file. The CLI warns on stderr when you haven't, because ids
+  in other shapes pass through untouched.
+- encoded: base64 or hex blobs whose decoded text matches one
+  of the patterns above (yours included). The whole blob is
+  replaced, since leaving it would leave the secret readable
+  to anyone who decodes it.
 
-Task ids don't have a built-in pattern, because there isn't one
-shape they all share. Supply yours with --task-id-regex or as a
-category in the patterns file. If you don't, task ids pass through
-untouched, so don't share the output until you've covered them.
+Zero-width characters are stripped from every string before
+matching, so an address with an invisible character inside it
+doesn't dodge the email pattern. That changes strings that
+legitimately carry those characters; it's the safer trade for
+a sharing tool.
 
 Patterns file format: a JSON object with a "patterns" list. Each
 entry needs a "name" and a "pattern" (a Python regular
@@ -76,6 +102,8 @@ Python 3.10, standard library only.
 from __future__ import annotations
 
 import argparse
+import base64
+import binascii
 import json
 import re
 import sys
@@ -124,16 +152,67 @@ class PatternSpec:
             lambda _match: self.replacement_text, text)
 
 
+# A path separator as it shows up raw, JSON-escaped, unicode-
+# escaped, or percent-encoded inside trajectory text.
+_SEP = r"(?:/|\\/|\\u002[fF]|%2[fF])"
+
+# Common secret shapes. The lookbehinds keep a shape glued to a
+# longer word (task-... holding an sk- inside it) from firing.
+_SECRETS_PATTERN = (
+    r"(?is)-----BEGIN [A-Z ]*PRIVATE KEY-----"
+    r".*?-----END [A-Z ]*PRIVATE KEY-----"
+    r"|-----BEGIN [A-Z ]*PRIVATE KEY-----"
+    r"|(?<![A-Za-z0-9])(?:AKIA|ASIA)[0-9A-Z]{16}\b"
+    r"|(?<![A-Za-z0-9])(?:gh[pousr]_[A-Za-z0-9]{36,}"
+    r"|github_pat_[A-Za-z0-9_]{20,})"
+    r"|(?<![A-Za-z0-9])eyJ[A-Za-z0-9_-]{8,}"
+    r"\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{4,}"
+    r"|\bbearer\s+[A-Za-z0-9._~+/=-]{16,}"
+    r"|\bbasic\s+(?=[A-Za-z0-9+/=]*[0-9+/=])"
+    r"[A-Za-z0-9+/]{12,}={0,2}"
+    r"|(?<![A-Za-z0-9])xox[baprs]-[A-Za-z0-9-]{10,}"
+    r"|(?<![A-Za-z0-9])sk-(?:ant-|proj-)?[A-Za-z0-9_-]{20,}"
+    r"|(?<![A-Za-z0-9])AIza[0-9A-Za-z_-]{35}"
+    r"|://[^\s/:@]+:[^\s/@]+@[^\s/:]+(?::\d+)?"
+    r"|\b(?:password|passwd|secret|api[_-]?key|access[_-]?token"
+    r"|auth[_-]?token)\s*[:=]\s*(?:'[^']{4,}'|\"[^\"]{4,}\")"
+    r"|(?-i:^[ \t]*(?:export[ \t]+)?[A-Z0-9_]*"
+    r"(?:PASSWORD|SECRET|TOKEN|API_KEY)[A-Z0-9_]*[ \t]*=[ \t]*\S+)"
+)
+
+
 def default_patterns():
-    """Built-in categories: work paths and hidden-test-shaped names."""
+    """Built-in categories, in the order they're applied."""
     return [
+        PatternSpec(name="secrets", pattern=_SECRETS_PATTERN),
+        PatternSpec(
+            name="emails",
+            pattern=r"[\w.+-]{1,64}(?:@|%40)(?:[\w-]{1,63}\.)+[A-Za-z]{2,}"
+                    r"|[\w.+-]{1,64}(?:@|%40)(?:[\w-]{1,63}%2[eE])+"
+                    r"[A-Za-z]{2,}"),
+        PatternSpec(
+            name="home_paths",
+            pattern=_SEP + r"(?:home|Users)" + _SEP + r"[^\s\"']+"
+                    r"|" + _SEP + r"root" + _SEP + r"[^\s\"']+"
+                    r"|[A-Za-z]:\\Users\\[^\s\"']+"
+                    r"|[A-Za-z]:/Users/[^\s\"']+"
+                    r"|~[\w.-]*/[^\s\"']+"
+                    r"|\\\\[\w.-]+\\[^\s\"']+"),
         PatternSpec(
             name="work_paths",
-            pattern=r"/tmp/work-[^\s\"']+"),
+            pattern=r"(?:/private)?/tmp/work[-_][^\s\"']+"
+                    r"|/var/folders/[^\s\"']+"
+                    r"|%2[fF]tmp%2[fF]work[-_][^\s\"']+"),
         PatternSpec(
             name="hidden_tests",
-            pattern=r"\btest_[A-Za-z0-9_]*hidden[A-Za-z0-9_]*\b"
-                    r"|\bhidden_test[A-Za-z0-9_]*\b"),
+            pattern=r"(?i)\btest[_-][A-Za-z0-9_-]*hidden"
+                    r"[A-Za-z0-9_-]*\b"
+                    r"|\bhidden[_-]test[A-Za-z0-9_-]*\b"
+                    r"|\btests?[_-]hidden[A-Za-z0-9_-]*\b"),
+        PatternSpec(
+            name="task_id_shapes",
+            pattern=r"\bTASK-\d+\b"
+                    r"|\b[\w.-]{1,64}__[\w.-]{1,64}-\d+\b"),
     ]
 
 
@@ -212,11 +291,53 @@ def build_patterns(file_patterns=(), task_id_regex=None,
     return specs
 
 
+_ZERO_WIDTH = dict.fromkeys(
+    map(ord, "\u200b\u200c\ufeff"), None)
+_BLOB_RE = re.compile(r"[A-Za-z0-9+/=_-]{20,8192}")
+
+
+def _decoded_matches(token, specs):
+    """True if a base64 or hex blob decodes to a pattern match."""
+    candidates = []
+    if re.fullmatch(r"[0-9a-fA-F]+", token) \
+            and len(token) % 2 == 0 and len(token) >= 32:
+        try:
+            candidates.append(bytes.fromhex(token))
+        except ValueError:
+            pass
+    padded = token.rstrip("=")
+    padded += "=" * (-len(padded) % 4)
+    try:
+        candidates.append(base64.b64decode(
+            padded.translate(str.maketrans("-_", "+/"))))
+    except (binascii.Error, ValueError):
+        pass
+    for raw in candidates:
+        decoded = raw.decode("utf-8", errors="ignore")
+        if len(decoded) < 4:
+            continue
+        printable = sum(1 for char in decoded
+                        if char.isprintable() or char in "\n\t")
+        if printable / len(decoded) < 0.9:
+            continue
+        if any(spec._regex.search(decoded) for spec in specs):
+            return True
+    return False
+
+
 def _redact_string(text, specs, counts):
+    text = text.translate(_ZERO_WIDTH)
     for spec in specs:
         text, hits = spec.redact_string(text)
         counts[spec.name] += hits
-    return text
+
+    def replace_blob(match):
+        if _decoded_matches(match.group(0), specs):
+            counts["encoded"] += 1
+            return "[REDACTED:encoded]"
+        return match.group(0)
+
+    return _BLOB_RE.sub(replace_blob, text)
 
 
 def redact(obj, specs):
@@ -226,6 +347,7 @@ def redact(obj, specs):
     including zeros, and never holds the redacted values.
     """
     counts = {spec.name: 0 for spec in specs}
+    counts.setdefault("encoded", 0)
 
     def walk(value):
         if isinstance(value, str):
@@ -281,8 +403,10 @@ def main(argv=None):
                         help="regex matching your task ids, "
                              "redacted as category task_ids")
     parser.add_argument("--no-defaults", action="store_true",
-                        help="skip the built-in work_paths and "
-                             "hidden_tests categories")
+                        help="skip the built-in categories "
+                             "(secrets, emails, home_paths, "
+                             "work_paths, hidden_tests, "
+                             "task_id_shapes)")
     parser.add_argument("--report",
                         help="write counts by category to this "
                              "file as JSON instead of stderr")
@@ -325,6 +449,14 @@ def main(argv=None):
             raise ValueError(
                 f"input isn't valid JSON: {error}") from error
 
+        if not args.task_id_regex and not any(
+                spec.name in ("task_ids", "task_id_shapes")
+                for spec in file_patterns):
+            print("warning: no --task-id-regex and no task_ids "
+                  "category in the patterns file; only the "
+                  "built-in TASK-<digits> and owner__repo-<digits> "
+                  "shapes are covered, and task ids in any other "
+                  "shape pass through untouched", file=sys.stderr)
         redacted, counts = redact(data, specs)
         output = json.dumps(redacted, indent=args.indent,
                             ensure_ascii=False) + "\n"

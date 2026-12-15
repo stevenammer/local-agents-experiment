@@ -1,12 +1,17 @@
 #!/usr/bin/env python3
 """Offline tests for batch_gate.py."""
 
+import base64
+import codecs
 import contextlib
+import gzip
 import io
 import json
 import os
+import tarfile
 import tempfile
 import unittest
+import zipfile
 from pathlib import Path
 
 import batch_gate
@@ -209,6 +214,324 @@ class MainTests(unittest.TestCase):
             self.assertEqual(code, 2)
             self.assertNotIn("clean", out)
             self.assertIn("error:", err)
+
+
+class AdversarialTests(unittest.TestCase):
+    """Cases the queue 8 gate passed clean. All values invented."""
+
+    def findings_for(self, files, config=None):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = make_folder(tmp, files)
+            return check(root, config)
+
+    def assert_flagged(self, files, prefix, config=None):
+        findings = self.findings_for(files, config)
+        self.assertTrue(
+            any(f.startswith(prefix) for f in findings),
+            f"expected {prefix} in {findings}")
+        return findings
+
+    def test_case_variant_sealed_id(self):
+        self.assert_flagged(
+            {"run.py": "SEALED-TASK-ALPHA\n"}, "sealed_task_id:")
+        findings = self.assert_flagged(
+            {"SEALED-TASK-ALPHA.txt": "x\n"},
+            "sealed_task_id_in_path:")
+        for finding in findings:
+            self.assertNotIn("SEALED-TASK-ALPHA", finding)
+
+    def test_patterns_apply_to_filenames(self):
+        secret = "AKIA" + "A" * 16
+        findings = self.assert_flagged(
+            {secret + ".txt": "x\n"}, "secret_in_path:")
+        for finding in findings:
+            self.assertNotIn(secret, finding)
+        self.assert_flagged({"sealed-42.txt": "x\n"},
+                            "sealed_id_pattern_in_path:")
+        self.assert_flagged({"hidden test answers.txt": "x\n"},
+                            "forbidden_content_in_path:")
+
+    def test_forbidden_glob_ignores_case_and_lookalikes(self):
+        self.assert_flagged({"Hidden_Tests/t.py": "x\n"},
+                            "forbidden_path:")
+        self.assert_flagged({"VAULT_notes.txt": "x\n"},
+                            "forbidden_path:")
+        # Cyrillic small letter es standing in for s.
+        self.assert_flagged({"hidden_te\u0455ts/t.py": "x\n"},
+                            "forbidden_path:")
+
+    def test_split_across_lines_and_concatenation(self):
+        self.assert_flagged(
+            {"run.py": "AKIA\n" + "A" * 16 + "\n"}, "secret:")
+        self.assert_flagged(
+            {"run.py": "key = 'AKIA' + '" + "A" * 16 + "'\n"},
+            "secret:")
+        self.assert_flagged(
+            {"run.py": "sealed-\ntask-alpha\n"}, "sealed_task_id:")
+
+    def test_escape_layers(self):
+        cases = [
+            r'{"t": "sealed\u002dtask\u002dalpha"}',
+            "sealed%2Dtask%2Dalpha",
+            "sealed%252Dtask%252Dalpha",
+            "sealed&#45;task-alpha",
+            r"sealed\x2dtask\x2dalpha",
+        ]
+        for text in cases:
+            with self.subTest(text=text):
+                self.assert_flagged({"d.txt": text + "\n"},
+                                    "sealed_task_id:")
+
+    def test_encoded_blobs(self):
+        encoded = base64.b64encode(
+            b"sealed-task-alpha").decode()
+        self.assert_flagged({"run.py": encoded + "\n"},
+                            "sealed_task_id:")
+        double = base64.b64encode(encoded.encode()).decode()
+        self.assert_flagged({"run.py": double + "\n"},
+                            "sealed_task_id:")
+        self.assert_flagged(
+            {"run.py": b"sealed-task-alpha".hex() + "\n"},
+            "sealed_task_id:")
+        secret_b64 = base64.b64encode(
+            ("AKIA" + "A" * 16).encode()).decode()
+        self.assert_flagged({"run.py": secret_b64 + "\n"},
+                            "secret:")
+        self.assert_flagged(
+            {"run.py": "ahpla-ksat-delaes\n"}, "sealed_task_id:")
+        rot13 = codecs.encode("sealed-task-alpha", "rot_13")
+        self.assert_flagged({"run.py": rot13 + "\n"},
+                            "sealed_task_id:")
+
+    def test_unicode_disguises(self):
+        cases = [
+            "ｓｅａｌｅｄ-task-alpha",
+            "sealed\u200b-task-alpha",
+            "se\u0430led-task-alpha",
+        ]
+        for text in cases:
+            with self.subTest(text=text):
+                self.assert_flagged({"run.py": text + "\n"},
+                                    "sealed_task_id:")
+        self.assert_flagged(
+            {"d.txt": "sealed-task-alpha".encode("utf-16-le")},
+            "sealed_task_id:")
+
+    def test_builtin_secret_shapes_without_config(self):
+        fakes = [
+            "ghp_" + "A" * 36,
+            "github_pat_" + "A" * 24,
+            "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0"
+            ".signaturepart",
+            "Authorization: Bearer "
+            "abcdefghijklmnopqrstuvwxyz0123456789",
+            "xoxb-" + "1" * 12,
+            "sk-" + "a" * 24,
+            "postgres://fakeuser:fakepass@db.example.com/app",
+            "password = 'hunter2fake'",
+            "FAKE_API_KEY=notreal123",
+            "-----BEGIN PRIVATE KEY-----",
+        ]
+        config = {"sealed_task_ids": ["sealed-task-alpha"]}
+        for fake in fakes:
+            with self.subTest(fake=fake[:24]):
+                findings = self.assert_flagged(
+                    {"run.py": fake + "\n"}, "builtin_secret:",
+                    config)
+                for finding in findings:
+                    self.assertNotIn(fake, finding)
+
+    def test_builtin_checks_can_be_turned_off(self):
+        config = {"sealed_task_ids": ["sealed-task-alpha"],
+                  "use_builtin_checks": False}
+        findings = self.findings_for(
+            {"run.py": "ghp_" + "A" * 36 + "\n",
+             ".env": "PASSWORD=hunter2fake\n"}, config)
+        self.assertEqual(findings, [])
+        with self.assertRaises(ValueError):
+            batch_gate.load_config({"use_builtin_checks": "yes"})
+
+    def test_builtin_only_config_is_allowed_when_explicit(self):
+        config = batch_gate.load_config(
+            {"use_builtin_checks": True})
+        self.assertTrue(config["use_builtin_checks"])
+
+    def test_sensitive_filenames(self):
+        for name in (".env", ".env.local", "id_rsa",
+                     "cert.pem", "credentials.json"):
+            with self.subTest(name=name):
+                self.assert_flagged({name: "x\n", "run.py": "x\n"},
+                                    "sensitive_filename:")
+
+    def test_vcs_history_variants(self):
+        self.assert_flagged(
+            {".GIT/config": "x\n", "run.py": "x\n"},
+            "git_history:")
+        self.assert_flagged(
+            {".hg/store/data": "x\n", "run.py": "x\n"},
+            "vcs_history:")
+        self.assert_flagged(
+            {".svn/entries": "x\n", "run.py": "x\n"},
+            "vcs_history:")
+
+    def test_archives_are_opened(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = make_folder(tmp, {"run.py": "x\n"})
+            with zipfile.ZipFile(root / "data.zip", "w",
+                                 zipfile.ZIP_DEFLATED) as archive:
+                archive.writestr("inner.txt",
+                                 "sealed-task-alpha " * 20)
+            findings = check(root)
+            self.assertTrue(any("data.zip!inner.txt" in f
+                                for f in findings), findings)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = make_folder(tmp, {"run.py": "x\n"})
+            with zipfile.ZipFile(root / "data.zip", "w") as outer:
+                buffer = io.BytesIO()
+                with zipfile.ZipFile(buffer, "w") as inner:
+                    inner.writestr("deep.txt",
+                                   "sealed-task-alpha\n")
+                outer.writestr("inner.zip", buffer.getvalue())
+            findings = check(root)
+            self.assertTrue(any("deep.txt" in f
+                                for f in findings), findings)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = make_folder(tmp, {"run.py": "x\n"})
+            with tarfile.open(root / "data.tar", "w") as archive:
+                payload = b"sealed-task-alpha\n"
+                info = tarfile.TarInfo("inner.txt")
+                info.size = len(payload)
+                archive.addfile(info, io.BytesIO(payload))
+            findings = check(root)
+            self.assertTrue(any("data.tar!inner.txt" in f
+                                for f in findings), findings)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = make_folder(tmp, {"run.py": "x\n"})
+            (root / "data.gz").write_bytes(
+                gzip.compress(b"sealed-task-alpha\n"))
+            findings = check(root)
+            self.assertTrue(any("data.gz" in f
+                                for f in findings), findings)
+
+    def test_archive_member_name_and_link(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = make_folder(tmp, {"run.py": "x\n"})
+            with zipfile.ZipFile(root / "data.zip", "w") as archive:
+                archive.writestr("sealed-task-alpha.txt", "x\n")
+            findings = check(root)
+            self.assertTrue(any("sealed_task_id_in_path" in f
+                                for f in findings), findings)
+            for finding in findings:
+                self.assertNotIn("sealed-task-alpha", finding)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = make_folder(tmp, {"run.py": "x\n"})
+            with tarfile.open(root / "data.tar", "w") as archive:
+                info = tarfile.TarInfo("link.txt")
+                info.type = tarfile.SYMTYPE
+                info.linkname = "/etc/passwd"
+                archive.addfile(info)
+            findings = check(root)
+            self.assertTrue(any(f.startswith("archive_link:")
+                                for f in findings), findings)
+
+    def test_special_file_is_finding(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = make_folder(tmp, {"run.py": "x\n"})
+            os.mkfifo(root / "pipe")
+            findings = check(root)
+            self.assertTrue(any(f.startswith("special_file:")
+                                for f in findings), findings)
+
+    def test_newline_in_filename_cannot_forge_lines(self):
+        findings = self.findings_for(
+            {"evil\nbatch_gate: clean.txt": "sealed-task-alpha\n"})
+        for finding in findings:
+            self.assertNotIn("\n", finding)
+
+    def test_no_false_positive_on_task_words(self):
+        # Squashing joins words; "task-" must not become an
+        # sk- token, and ordinary code must stay clean.
+        findings = self.findings_for({
+            "run.py": "task-alpha-beta-gamma-delta-epsilon\n"
+                      "token = 'abc123'\n"
+                      "basic authentication flow\n"})
+        self.assertEqual(findings, [])
+
+    def test_missing_sealed_config_warns(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = make_folder(tmp, {"run.py": "x\n"})
+            config_path = Path(tmp) / "gate.json"
+            config_path.write_text(json.dumps(
+                {"secret_patterns": ["abc123"]}),
+                encoding="utf-8")
+            out, err = io.StringIO(), io.StringIO()
+            with contextlib.redirect_stdout(out), \
+                    contextlib.redirect_stderr(err):
+                code = batch_gate.main(
+                    [str(root), "--config", str(config_path)])
+            self.assertEqual(code, 0)
+            self.assertIn("warning: no sealed_task_ids",
+                          err.getvalue())
+
+    def test_unreadable_directory_is_finding(self):
+        if os.geteuid() == 0:
+            self.skipTest("root reads through permissions")
+        with tempfile.TemporaryDirectory() as tmp:
+            root = make_folder(tmp, {"run.py": "x\n",
+                                     "locked/inner.txt": "x\n"})
+            os.chmod(root / "locked", 0)
+            try:
+                findings = check(root)
+            finally:
+                os.chmod(root / "locked", 0o755)
+            self.assertTrue(any(
+                f.startswith("unreadable_directory:")
+                for f in findings), findings)
+
+    def test_archive_caps_are_findings_not_skips(self):
+        config = dict(CONFIG, max_file_bytes=200)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = make_folder(tmp, {"run.py": "x\n"})
+            with zipfile.ZipFile(root / "data.zip", "w",
+                                 zipfile.ZIP_DEFLATED) as archive:
+                archive.writestr("big.txt", "x" * 500)
+            findings = check(root, config)
+            self.assertTrue(any(
+                "unscanned_large_archive_member" in f
+                for f in findings), findings)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = make_folder(tmp, {"run.py": "x\n"})
+            with zipfile.ZipFile(root / "data.zip", "w") as archive:
+                for index in range(1001):
+                    archive.writestr(f"f{index}.txt", "x")
+            findings = check(root)
+            self.assertTrue(any(f.startswith("unscanned_archive:")
+                                for f in findings), findings)
+
+    def test_sealed_id_in_folder_argument_not_echoed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "sealed-task-alpha"
+            root.mkdir()
+            (root / "run.py").write_text("x\n", encoding="utf-8")
+            config_path = Path(tmp) / "gate.json"
+            config_path.write_text(json.dumps(CONFIG),
+                                   encoding="utf-8")
+            out, err = io.StringIO(), io.StringIO()
+            with contextlib.redirect_stdout(out), \
+                    contextlib.redirect_stderr(err):
+                code = batch_gate.main(
+                    [str(root), "--config", str(config_path)])
+            self.assertEqual(code, 0)
+            self.assertNotIn("sealed-task-alpha", out.getvalue())
+
+    def test_residual_split_with_other_separators(self):
+        # Still missed, pinned on purpose: an id split by
+        # characters the squash form keeps (dots, slashes,
+        # underscores) isn't reconstructed. See the review.
+        findings = self.findings_for(
+            {"run.py": "sealed.task.alpha\n"})
+        self.assertFalse(any(f.startswith("sealed_task_id")
+                             for f in findings), findings)
 
 
 if __name__ == "__main__":

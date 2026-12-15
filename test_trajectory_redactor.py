@@ -4,6 +4,7 @@
 Run with: python3 -m unittest test_trajectory_redactor -v
 """
 
+import base64
 import contextlib
 import copy
 import io
@@ -84,13 +85,20 @@ class RedactTest(unittest.TestCase):
         self.assertTrue(any(key.endswith("[2]")
                             for key in redacted))
 
-    def test_no_task_id_pattern_leaves_ids(self):
-        # Documented gap: without a configured regex, ids pass
-        # through. The test pins that behavior so it stays visible.
+    def test_builtin_task_id_shapes_without_configured_regex(self):
+        # Behavior change in queue 11: two narrow id shapes are
+        # built in, so TASK-1234 no longer passes through. Ids in
+        # other shapes still do, which is why the CLI warns when
+        # no task-id pattern is configured.
         redacted, counts = redactor.redact(
             SAMPLE, redactor.build_patterns())
-        self.assertEqual(redacted["task"], "TASK-1234")
+        self.assertEqual(redacted["task"],
+                         "[REDACTED:task_id_shapes]")
+        self.assertEqual(counts["task_id_shapes"], 1)
         self.assertNotIn("task_ids", counts)
+        redacted, _counts = redactor.redact(
+            {"task": "other-777"}, redactor.build_patterns())
+        self.assertEqual(redacted["task"], "other-777")
 
     def test_file_patterns_run_before_defaults(self):
         specs = redactor.build_patterns(file_patterns=[
@@ -271,6 +279,168 @@ class CliTest(unittest.TestCase):
         code, _out, err = self.run_cli([str(bad)])
         self.assertEqual(code, 2)
         self.assertIn("isn't valid JSON", err)
+
+
+class AdversarialTest(unittest.TestCase):
+    """Cases the queue 9 defaults passed through. Values invented."""
+
+    def redact_text(self, text, specs=None):
+        redacted, counts = redactor.redact(
+            {"v": text}, specs or redactor.build_patterns())
+        return redacted["v"], counts
+
+    def assert_gone(self, text, needle, category=None):
+        out, counts = self.redact_text(text)
+        self.assertNotIn(needle, out, f"{needle!r} survived in {out!r}")
+        if category:
+            self.assertGreaterEqual(counts[category], 1)
+        return out
+
+    def test_emails_plus_tags_and_subdomains(self):
+        self.assert_gone(
+            "mail fake.user+tag@mail.example.co.uk please",
+            "fake.user", "emails")
+        self.assert_gone("fake.user%40example.com",
+                         "fake.user", "emails")
+        self.assert_gone("fake.user%40example%2Ecom",
+                         "fake.user", "emails")
+
+    def test_home_paths_all_oses(self):
+        cases = [
+            "/home/fakeuser/project/secret.txt",
+            "/Users/fakeuser/project/secret.txt",
+            "/root/.ssh/id_fake",
+            "C:\\Users\\fakeuser\\secret.txt",
+            "C:/Users/fakeuser/secret.txt",
+            "~/notes/secret.txt",
+            "~fakeuser/secret.txt",
+            "\\\\fakeserver\\share\\secret.txt",
+            "\\/home\\/fakeuser\\/secret.txt",
+            "\\u002fhome\\u002ffakeuser\\u002fsecret.txt",
+            "%2Fhome%2Ffakeuser%2Fsecret.txt",
+        ]
+        for case in cases:
+            with self.subTest(case=case):
+                self.assert_gone("see " + case + " end",
+                                 "fakeuser", "home_paths")
+
+    def test_work_path_variants(self):
+        for case in ("/tmp/work_abc123/repo",
+                     "/private/tmp/work-abc123/repo",
+                     "/var/folders/xx/yy/T/work-abc123",
+                     "%2Ftmp%2Fwork-abc123%2Frepo"):
+            with self.subTest(case=case):
+                self.assert_gone("cd " + case, "abc123",
+                                 "work_paths")
+
+    def test_token_shapes(self):
+        fakes = [
+            "ghp_" + "A" * 36,
+            "github_pat_" + "A" * 24,
+            "AKIA" + "A" * 16,
+            "ASIA" + "A" * 16,
+            "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0"
+            ".signaturepart",
+            "Bearer abcdefghijklmnopqrstuvwxyz0123456789",
+            "Basic ZmFrZXVzZXI6ZmFrZXBhc3M=",
+            "xoxb-" + "1" * 12,
+            "sk-" + "a" * 24,
+            "AIza" + "A" * 35,
+        ]
+        for fake in fakes:
+            with self.subTest(fake=fake[:20]):
+                self.assert_gone("value " + fake, fake, "secrets")
+
+    def test_private_key_block_and_assignments(self):
+        block = ("-----BEGIN RSA PRIVATE KEY-----\nFAKEFAKE\n"
+                 "-----END RSA PRIVATE KEY-----")
+        out = self.assert_gone(block, "FAKEFAKE", "secrets")
+        self.assertNotIn("PRIVATE KEY", out)
+        self.assert_gone("password = 'hunter2fake'",
+                         "hunter2fake", "secrets")
+        self.assert_gone("FAKE_API_KEY=notreal123",
+                         "notreal123", "secrets")
+        out = self.assert_gone(
+            "postgres://fakeuser:fakepass@db.example.com:5432/app",
+            "fakepass", "secrets")
+        self.assertNotIn("db.example.com", out)
+
+    def test_hidden_test_case_and_hyphen_variants(self):
+        for name in ("hidden-test-foo", "Test_Hidden_Bar",
+                     "tests_hidden_baz", "HIDDEN_TEST_QUX"):
+            with self.subTest(name=name):
+                self.assert_gone("run " + name, name, "hidden_tests")
+
+    def test_task_id_shapes(self):
+        self.assert_gone("id fakeowner__fakerepo-1234",
+                         "fakeowner", "task_id_shapes")
+        self.assert_gone("id TASK-9999", "TASK-9999",
+                         "task_id_shapes")
+
+    def test_encoded_blobs(self):
+        blob = base64.b64encode(
+            b"fake.user@example.com").decode()
+        self.assert_gone("encoded " + blob, blob, "encoded")
+        hexed = b"fake.user@example.com".hex()
+        self.assert_gone("hex " + hexed, hexed, "encoded")
+        token_blob = base64.b64encode(
+            ("ghp_" + "A" * 36).encode()).decode()
+        self.assert_gone("encoded " + token_blob, token_blob,
+                         "encoded")
+
+    def test_zero_width_inside_email(self):
+        self.assert_gone("fake.user\u200b@example.com",
+                         "fake.user", "emails")
+
+    def test_no_false_positives_on_ordinary_text(self):
+        text = ("token = 'abc123'; task-alpha-beta-gamma-delta; "
+                "basic authentication flow; pkg@1.2.3; "
+                "see /usr/local/bin and example.com/home/page")
+        out, counts = self.redact_text(text)
+        self.assertEqual(counts["secrets"], 0)
+        self.assertEqual(counts["emails"], 0)
+        self.assertIn("basic authentication", out)
+        self.assertIn("pkg@1.2.3", out)
+
+    def test_missing_task_id_pattern_warns(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "traj.json"
+            path.write_text(json.dumps(SAMPLE), encoding="utf-8")
+            out, err = io.StringIO(), io.StringIO()
+            with contextlib.redirect_stdout(out), \
+                    contextlib.redirect_stderr(err):
+                code = redactor.main([str(path)])
+            self.assertEqual(code, 0)
+            self.assertIn("warning: no --task-id-regex",
+                          err.getvalue())
+            self.assertNotIn("TASK-1234", out.getvalue())
+
+    def test_keys_redacted_for_new_categories(self):
+        data = {"fake.user@example.com": 1,
+                "/home/fakeuser/x": 2}
+        redacted, counts = redactor.redact(
+            data, redactor.build_patterns())
+        text = json.dumps(redacted)
+        self.assertNotIn("fake.user", text)
+        self.assertNotIn("fakeuser", text)
+        self.assertEqual(counts["emails"], 1)
+        self.assertEqual(counts["home_paths"], 1)
+
+    def test_residual_split_across_strings(self):
+        # Still missed, pinned on purpose: redaction is per
+        # string, so a token split across two strings survives
+        # in pieces. See the review.
+        data = {"a": "ghp_" + "A" * 18, "b": "A" * 18}
+        redacted, _counts = redactor.redact(
+            data, redactor.build_patterns())
+        self.assertIn("ghp_", redacted["a"])
+
+    def test_residual_obfuscated_email(self):
+        # Still missed: "name [at] example [dot] com" prose
+        # obfuscation isn't matched. See the review.
+        out, _counts = self.redact_text(
+            "fake.user [at] example [dot] com")
+        self.assertIn("fake.user", out)
 
 
 if __name__ == "__main__":
