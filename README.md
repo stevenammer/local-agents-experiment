@@ -110,3 +110,6 @@ Experiment-arm configs in `configs/` (F0 baseline, F1 meter, F2 thin, F3 select,
 
 ## Round 20 additions
 `kaggle_poller.py`, `kernel_metadata_gen.py`, `obs_sizes.py`, `score_log_parser.py`, `batch_gate.py` (all with tests), a verified F1 meter config and a full local config (both untested), and notes: sealed-task protocol, arm comparison plan (draft), overclaim audit of our own docs, failure taxonomy, license check, 9B CPU tuning, sampling defaults, status v2.
+
+## Round 21 additions
+`empty_patch_guard.py`, `overflow_budget.py`, `ledger.py`, `quota_tracker.py`, `replicate_plan.py`, `trajectory_redactor.py` (all with tests, 118 pass), an F4 "must edit before submit" config (untested, one change from F0, diff proof included), and notes: toolcall rendering verified from source, no-tool-call handling, context overflow handling, why a prebuilt CUDA build shows no devices, Colab prebuilt plan, spec packet template, replicate variance, second overclaim audit, Kaggle v4 result.
