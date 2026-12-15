@@ -167,3 +167,6 @@ run_digest.py, run_compare.py, obs_cap_config.py, minutes_vs_cap.py, test_not_fo
 
 ## Repeat of the repro-first prompt block (screening, n=6)
 Same prompt, same model, run twice: 3 of 6 then 2 of 6 vault passes (control runs: 2 of 6 and 1 of 6). Inside the noise band; no effect claimed. Exit statuses on the repeat: 3 context-window overflows, 1 new repeated-format error, 2 submits.
+
+## Round 34 additions
+reread_detector.py (counts and step numbers only, paths hashed and never printed; 75 tests). Real data: overflow tasks reread the same few files many times (13 to 18 reread events across 4 distinct files on one task, in three separate runs). A reread after an edit can be legitimate, so this is a measured pattern, not proof it causes the overflow.
