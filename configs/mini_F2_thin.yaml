@@ -1,0 +1,75 @@
+# UNTESTED: this config has not been run. Don't treat it as verified.
+# Base: agent.system_template, agent.instance_template, and
+# model.observation_template copied verbatim from
+# ~/workspace/night-queue6/out/MINI_DEFAULT_TEMPLATES.md (mini.yaml on
+# main, opened Dec 14, 2026, not pinned to a commit or tag).
+# UNTESTED / gap in the base: that templates file only contains those
+# three snippets. It doesn't contain the rest of mini.yaml (for example
+# any model name or other defaults), so those keys aren't invented
+# here and this file may not run standalone. That's unverified.
+# UNTESTED keys: agent.step_limit, agent.wall_time_limit_seconds, and
+# environment.timeout do not appear in the templates file. Their names
+# and values come from doc29 job 1 only, and their placement below
+# follows the dotted names in doc29. It isn't verified from the
+# templates file that mini-swe-agent reads these exact key names.
+# F2 change vs F0 (one config change): thin system and instance
+# prompt, 201 words total by whitespace split (system plus
+# instance, counting template placeholders and the submit lines).
+# The submit command text is kept exactly as in the base.
+# What was cut, compared with F0:
+# - the Recommended Workflow heading and its numbered step list,
+#   replaced by one compressed step by step sentence;
+# - the Command Execution Rules section, including the numbered
+#   issue / execute / see result / next command loop;
+# - the repeated reasoning text and tool call requirements, kept
+#   once in compressed form instead of three times;
+# - the second, repeated copy of the submit command text (one exact
+#   copy is kept);
+# - the example of a correct response;
+# - the Useful command examples section in full: create a new file,
+#   edit files with sed (including the Darwin note), view file
+#   content, and any other command;
+# - the environment variable prefix example line, kept only as a
+#   short clause.
+# Kept: the task placeholder, the system information placeholders,
+# and the exact submit command text.
+# UNTESTED: this thin prompt hasn't been run.
+agent:
+  system_template: |
+    You are a helpful assistant that can interact with a computer to fix code.
+  instance_template: |
+    Please solve this issue: {{task}}
+
+    You can execute bash commands and edit files to implement the necessary changes. Work step by step: find and read the relevant files, create a script that reproduces the issue, edit the source code, rerun your script to verify the fix, and test edge cases. Each response must include reasoning text and at least one bash tool call. Commands run in a new subshell each time, so directory and environment changes don't persist; prefix a command with a cd or variable assignment when you need them. If a command fails, read the error, change your approach, and try again instead of repeating the same command. Keep your edits small and focused on the issue, and don't change unrelated code. Before submitting, check that you haven't left test files, debug output, or unrelated changes in the repository. When your fix is verified, finish as follows.
+
+    Submit your changes and finish your work by issuing the following command: `echo COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT`.
+
+    Do not combine it with any other command. <important>After this command, you cannot continue working on this task.</important>
+
+    <system_information>
+
+    {{system}} {{release}} {{version}} {{machine}}
+
+    </system_information>
+  step_limit: 60
+  wall_time_limit_seconds: 1800
+environment:
+  timeout: 120
+model:
+  observation_template: |
+    {%- if output.output | length < 10000 -%}
+    {
+      "returncode": {{ output.returncode }},
+      "output": {{ output.output | tojson }}
+      {%- if output.exception_info %}, "exception_info": {{ output.exception_info | tojson }}{% endif %}
+    }
+    {%- else -%}
+    {
+      "returncode": {{ output.returncode }},
+      "output_head": {{ output.output[:5000] | tojson }},
+      "output_tail": {{ output.output[-5000:] | tojson }},
+      "elided_chars": {{ output.output | length - 10000 }},
+      "warning": "Output too long."
+      {%- if output.exception_info %}, "exception_info": {{ output.exception_info | tojson }}{% endif %}
+    }
+    {%- endif -%}

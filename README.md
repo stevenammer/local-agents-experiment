@@ -104,3 +104,6 @@ Tools (stdlib, with tests): `TRAJECTORY_ANALYZER.py`, `compare_runs.py`, `valida
 
 ## Round 18 additions
 `egress_check.py` (does the worker reach the network or fetch upstream code), `traj_diff.py`, `report_fill.py`, `power_table.py`, `planted_edit_check.py` (all with tests), plus notes on mini-swe-agent default templates, speculative decoding, prompt cache and slots, mounting a prebuilt binary as a Kaggle dataset, code-search tool options, an experiment calendar and more leads. Harness-number checks still rest on a mirror, not the primary paper body.
+
+## Round 19 additions
+Experiment-arm configs in `configs/` (F0 baseline, F1 meter, F2 thin, F3 select, T4k truncate; each differs from F0 by one change, all UNTESTED and not yet runnable standalone), `config_diff.py` (enforces one change per arm), `results_csv_builder.py`, `run_all_tests.sh` (sequential), shared fake trajectory `fixtures/`, a tools index, and notes on free compute, quant and window options, the Kaggle CLI and spec quality.

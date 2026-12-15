@@ -1,0 +1,91 @@
+{
+  "_fixture": {
+    "based_on": [
+      "MINI_DEFAULT_TEMPLATES.md (system template, observation JSON shape, submit command)",
+      "traj_tokens.py docstring (messages list, extra.response.usage)",
+      "traj_diff.py docstring (trajectory_format, info.instance_id, info.submission, extra.actions)"
+    ],
+    "case": "clean pass",
+    "modeled": true,
+    "note": "This shape is modeled, not a real capture. The task, commands, outputs, patch, and token counts are invented. The instance prompt is abbreviated. UNTESTED against a real mini-swe-agent trajectory file. Real files won't carry this _fixture key, and no tool should rely on it.",
+    "real_capture": false
+  },
+  "info": {
+    "exit_status": "submitted (modeled value)",
+    "instance_id": "fixture-clean-pass",
+    "submission": "diff --git a/calc.py b/calc.py\n--- a/calc.py\n+++ b/calc.py\n@@ -1,2 +1,2 @@\n def add(a, b):\n-    return a - b\n+    return a + b\n"
+  },
+  "messages": [
+    {
+      "content": "You are a helpful assistant that can interact with a computer.",
+      "role": "system"
+    },
+    {
+      "content": "Please solve this issue: add() in calc.py subtracts instead of adding. Fix it. (Abbreviated modeled instance prompt. The real template is in MINI_DEFAULT_TEMPLATES.md.) Submit your changes and finish your work by issuing the following command: `echo COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT`. Do not combine it with any other command.",
+      "role": "user"
+    },
+    {
+      "content": "I'll look at calc.py first to see the bug.",
+      "extra": {
+        "actions": [
+          {
+            "command": "cat calc.py"
+          }
+        ],
+        "response": {
+          "usage": {
+            "completion_tokens": 180,
+            "prompt_tokens": 1200,
+            "total_tokens": 1380
+          }
+        }
+      },
+      "role": "assistant"
+    },
+    {
+      "content": "{\"returncode\": 0, \"output\": \"def add(a, b):\\n    return a - b\\n\"}",
+      "role": "user"
+    },
+    {
+      "content": "That's the bug. I'll fix the operator and check it.",
+      "extra": {
+        "actions": [
+          {
+            "command": "sed -i 's/return a - b/return a + b/' calc.py && python3 -c 'from calc import add; assert add(2, 3) == 5; print(\"ok\")'"
+          }
+        ],
+        "response": {
+          "usage": {
+            "completion_tokens": 220,
+            "prompt_tokens": 1450,
+            "total_tokens": 1670
+          }
+        }
+      },
+      "role": "assistant"
+    },
+    {
+      "content": "{\"returncode\": 0, \"output\": \"ok\\n\"}",
+      "role": "user"
+    },
+    {
+      "content": "The fix works, so I'll submit.",
+      "extra": {
+        "actions": [
+          {
+            "command": "echo COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT"
+          }
+        ],
+        "response": {
+          "usage": {
+            "completion_tokens": 90,
+            "prompt_tokens": 1600,
+            "total_tokens": 1690
+          }
+        }
+      },
+      "role": "assistant"
+    }
+  ],
+  "trajectory_format": "mini-swe-agent-1.1"
+}

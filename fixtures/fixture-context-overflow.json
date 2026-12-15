@@ -1,0 +1,74 @@
+{
+  "_fixture": {
+    "based_on": [
+      "MINI_DEFAULT_TEMPLATES.md (system template, observation JSON shape with output_head, output_tail, elided_chars, and warning)",
+      "traj_tokens.py docstring (messages list, extra.response.usage)",
+      "traj_diff.py docstring (trajectory_format, info.instance_id, extra.actions)"
+    ],
+    "case": "context overflow",
+    "modeled": true,
+    "note": "This shape is modeled, not a real capture. The task, commands, outputs, token counts, and error wording are invented, and where a real run records a context-length error is UNTESTED. The instance prompt is abbreviated. Real files won't carry this _fixture key, and no tool should rely on it.",
+    "real_capture": false
+  },
+  "info": {
+    "error": "maximum context length exceeded (modeled wording, not a provider quote)",
+    "exit_status": "context_overflow (modeled value)",
+    "instance_id": "fixture-context-overflow",
+    "submission": ""
+  },
+  "messages": [
+    {
+      "content": "You are a helpful assistant that can interact with a computer.",
+      "role": "system"
+    },
+    {
+      "content": "Please solve this issue: the report generator in report.py crashes on large inputs. Fix it. (Abbreviated modeled instance prompt. The real template is in MINI_DEFAULT_TEMPLATES.md.) Submit your changes and finish your work by issuing the following command: `echo COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT`. Do not combine it with any other command.",
+      "role": "user"
+    },
+    {
+      "content": "I'll reproduce the crash with the large sample input.",
+      "extra": {
+        "actions": [
+          {
+            "command": "python3 report.py sample_large.csv"
+          }
+        ],
+        "response": {
+          "usage": {
+            "completion_tokens": 400,
+            "prompt_tokens": 58000,
+            "total_tokens": 58400
+          }
+        }
+      },
+      "role": "assistant"
+    },
+    {
+      "content": "{\"returncode\": 1, \"output_head\": \"row 1 ok\\nrow 2 ok\\n\", \"output_tail\": \"Traceback (most recent call last):\\nMemoryError\\n\", \"elided_chars\": 48213, \"warning\": \"Output too long.\"}",
+      "role": "user"
+    },
+    {
+      "content": "The output's huge. I'll dump the whole log to see where it dies.",
+      "extra": {
+        "actions": [
+          {
+            "command": "cat report.log"
+          }
+        ],
+        "response": {
+          "usage": {
+            "completion_tokens": 350,
+            "prompt_tokens": 64000,
+            "total_tokens": 64350
+          }
+        }
+      },
+      "role": "assistant"
+    },
+    {
+      "content": "{\"returncode\": 0, \"output_head\": \"starting report\\n\", \"output_tail\": \"MemoryError at row 90000\\n\", \"elided_chars\": 913377, \"warning\": \"Output too long.\"}",
+      "role": "user"
+    }
+  ],
+  "trajectory_format": "mini-swe-agent-1.1"
+}
