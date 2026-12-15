@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """Tests for obs_size_trend. Synthetic fixtures only.
 
-No real trajectory was opened for this tool, so nothing
-here claims a real file shape beyond what doc 41 and the
+V1 ran on real trajectories (doc 42), but no real file was
+opened for these tests, and the receipt shape below is
+invented. Nothing here claims a real file shape beyond
+what doc 41 and the
 overflow_by_step header state: messages list, assistant
 messages carry extra.actions, info.exit_status holds the
 exit string, and non-assistant messages are observations.
@@ -536,11 +538,15 @@ class CliTests(unittest.TestCase):
             status, out, err = self.run_cli(
                 [str(bad_json), str(good), str(no_messages),
                  str(missing)])
+        # Still 2, but now only because of the invalid JSON
+        # and the missing path. The no-messages file is
+        # skipped quietly in v2 and counted once, with no
+        # per-file error line.
         self.assertEqual(status, 2)
         self.assertIn("good: run=2 ", out)
         self.assertIn("error: bad: invalid JSON", err)
-        self.assertIn(
-            "error: empty: can't find a messages list", err)
+        self.assertNotIn("can't find a messages list", err)
+        self.assertIn("skipped_non_trajectory_json=1", out)
         self.assertIn(
             "error: missing: not a file or directory", err)
         self.assertNotIn(tmp, err)
@@ -594,6 +600,204 @@ class CliTests(unittest.TestCase):
         self.assertNotIn(sentinel, err)
         self.assertNotIn("ContextWindowExceededError", out)
         self.assertNotIn("ContextWindowExceededError", err)
+
+
+class V2SkipAndHistogramTests(unittest.TestCase):
+    """Queue 18: quiet skip of non-trajectory JSON, buckets."""
+
+    def run_cli(self, argv):
+        stdout = io.StringIO()
+        stderr = io.StringIO()
+        with redirect_stdout(stdout), redirect_stderr(stderr):
+            status = trend.main(argv)
+        return status, stdout.getvalue(), stderr.getvalue()
+
+    def write(self, directory, name, data):
+        path = Path(directory) / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        if isinstance(data, str):
+            path.write_text(data, encoding="utf-8")
+        else:
+            path.write_text(json.dumps(data), encoding="utf-8")
+        return path
+
+    def task_with_obs(self, lengths):
+        messages = [{"role": "user", "content": "task"}]
+        for length in lengths:
+            messages.append(assistant(actions=[]))
+            messages.append(tool("x" * length))
+        return overflow_trajectory(messages)
+
+    def test_receipt_in_run_dir_skipped_quietly(self):
+        # The doc 42 case: a directory that also holds a
+        # canary-receipt.json. Invented receipt shape.
+        with tempfile.TemporaryDirectory() as tmp:
+            self.write(tmp, "task_a.json",
+                       self.task_with_obs([10, 20]))
+            self.write(tmp, "canary-receipt.json",
+                       {"canary": "ok", "tasks": 6})
+            status, out, err = self.run_cli([tmp])
+        self.assertEqual(status, 0)
+        self.assertEqual(err, "")
+        self.assertIn("task_a: run=1 ", out)
+        self.assertNotIn("canary-receipt", out)
+        lines = out.strip().splitlines()
+        self.assertEqual(lines[-1],
+                         "skipped_non_trajectory_json=1")
+        # One summary line total, not one per skipped file.
+        self.assertEqual(out.count("skipped_non_trajectory"), 1)
+
+    def test_many_skips_still_one_summary_line(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.write(tmp, "task_a.json",
+                       self.task_with_obs([10]))
+            self.write(tmp, "canary-receipt.json", {"a": 1})
+            self.write(tmp, "score.json", {"vault_pass": 2})
+            self.write(tmp, "scalar.json", 42)
+            self.write(tmp, "text.json", '"just a string"')
+            status, out, err = self.run_cli([tmp])
+        self.assertEqual(status, 0)
+        self.assertEqual(err, "")
+        self.assertIn("skipped_non_trajectory_json=4", out)
+        self.assertEqual(out.count("skipped_non_trajectory"), 1)
+
+    def test_no_summary_line_when_nothing_skipped(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = self.write(tmp, "task_a.json",
+                              self.task_with_obs([10]))
+            status, out, err = self.run_cli([str(path)])
+        self.assertEqual(status, 0)
+        self.assertNotIn("skipped", out)
+        self.assertNotIn("skipped", err)
+
+    def test_all_inputs_skipped_fails_closed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.write(tmp, "canary-receipt.json", {"a": 1})
+            status, out, err = self.run_cli([tmp])
+        self.assertEqual(status, 2)
+        self.assertIn("skipped_non_trajectory_json=1", out)
+        self.assertIn("no trajectory files read", err)
+
+    def test_single_non_trajectory_file_argument_skipped(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            receipt = self.write(tmp, "canary-receipt.json",
+                                 {"a": 1})
+            good = self.write(tmp, "task_a.json",
+                              self.task_with_obs([10]))
+            status, out, err = self.run_cli(
+                [str(receipt), str(good)])
+        self.assertEqual(status, 0)
+        self.assertEqual(err, "")
+        self.assertIn("task_a: run=2 ", out)
+        self.assertIn("skipped_non_trajectory_json=1", out)
+
+    def test_invalid_json_is_not_counted_as_skipped(self):
+        # Corrupt JSON stays a loud error; only valid JSON
+        # with the wrong shape gets the quiet skip.
+        with tempfile.TemporaryDirectory() as tmp:
+            self.write(tmp, "task_a.json",
+                       self.task_with_obs([10]))
+            self.write(tmp, "broken.json", "{not json")
+            status, out, err = self.run_cli([tmp])
+        self.assertEqual(status, 2)
+        self.assertIn("error: broken: invalid JSON", err)
+        self.assertNotIn("skipped_non_trajectory", out)
+
+    def test_zero_observation_trajectory_not_skipped(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.write(tmp, "task_a.json",
+                       trajectory([assistant(actions=[])]))
+            status, out, err = self.run_cli([tmp])
+        self.assertEqual(status, 2)
+        self.assertIn("no observations found", err)
+        self.assertNotIn("skipped_non_trajectory", out)
+
+    def test_skipped_file_does_not_join_trend(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.write(tmp, "one/task_a.json",
+                       self.task_with_obs([10]))
+            # Same stem, but not a trajectory: no trend line
+            # may be built from it.
+            self.write(tmp, "two/task_a.json", {"receipt": 1})
+            status, out, err = self.run_cli([
+                str(Path(tmp) / "one"),
+                str(Path(tmp) / "two")])
+        self.assertEqual(status, 0)
+        self.assertNotIn("trend:", out)
+        self.assertIn("skipped_non_trajectory_json=1", out)
+
+    def test_histogram_bucket_boundaries(self):
+        # Lower bound inclusive, upper exclusive: exactly
+        # 500 lands in 500-2000, exactly 10000 in 10000+.
+        lengths = [0, 499, 500, 1999, 2000, 4999, 5000,
+                   9999, 10000, 12000]
+        messages = [assistant(actions=[])]
+        for length in lengths:
+            messages.append(tool("x" * length))
+        result = trend.analyze(overflow_trajectory(messages))
+        self.assertEqual(result["histogram"], (2, 2, 2, 2, 2))
+        self.assertEqual(sum(result["histogram"]),
+                         result["observations"])
+        self.assertTrue(result["counts_consistent"])
+        line = trend.format_histogram("t", result)
+        self.assertEqual(
+            line,
+            "t histogram: 0-500=2 500-2000=2 2000-5000=2 "
+            "5000-10000=2 10000+=2")
+
+    def test_histogram_cli_line_and_default_off(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            # Observations: opening prompt 4, then 600,
+            # 3000, 12000. One per bucket except 5000-10000.
+            path = self.write(
+                tmp, "task_a.json",
+                self.task_with_obs([600, 3000, 12000]))
+            status, out, err = self.run_cli([str(path)])
+            self.assertEqual(status, 0)
+            self.assertNotIn("histogram", out)
+            status, out, err = self.run_cli(
+                ["--histogram", "--self-check", str(path)])
+        self.assertEqual(status, 0)
+        self.assertEqual(err, "")
+        lines = out.strip().splitlines()
+        self.assertEqual(len(lines), 3)
+        self.assertTrue(lines[0].startswith("task_a: run=1 "))
+        self.assertEqual(
+            lines[1],
+            "task_a histogram: 0-500=1 500-2000=1 "
+            "2000-5000=1 5000-10000=0 10000+=1")
+        self.assertTrue(
+            lines[2].startswith("task_a self-check: "))
+        self.assertIn("counts_consistent=yes", lines[2])
+
+    def test_histogram_zero_observations_all_zero_buckets(self):
+        result = trend.analyze(
+            trajectory([assistant(actions=[])]))
+        self.assertEqual(result["histogram"], (0, 0, 0, 0, 0))
+        self.assertTrue(result["counts_consistent"])
+        with tempfile.TemporaryDirectory() as tmp:
+            path = self.write(
+                tmp, "task_a.json",
+                trajectory([assistant(actions=[])]))
+            status, out, err = self.run_cli(
+                ["--histogram", str(path)])
+        self.assertEqual(status, 2)
+        self.assertIn(
+            "task_a histogram: 0-500=0 500-2000=0 "
+            "2000-5000=0 5000-10000=0 10000+=0", out)
+
+    def test_histogram_counts_only_before_cutoff(self):
+        # Post-overflow marker observations stay excluded,
+        # same cutoff as the mean and max.
+        data = overflow_trajectory([
+            assistant(actions=[]),
+            tool("x" * 600),
+            {"role": "error",
+             "content": "ContextWindowExceededError"},
+            tool("y" * 12000),
+        ])
+        result = trend.analyze(data)
+        self.assertEqual(result["histogram"], (0, 1, 0, 0, 0))
 
 
 if __name__ == "__main__":

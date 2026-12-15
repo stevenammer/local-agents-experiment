@@ -2,8 +2,38 @@
 """Report observation sizes per task across runs, lengths only.
 
 Usage:
-    python3 obs_size_trend.py [--self-check] run_dir [...]
-    python3 obs_size_trend.py [--self-check] run.traj.json [...]
+    python3 obs_size_trend.py [--self-check] [--histogram] run_dir [...]
+    python3 obs_size_trend.py [--self-check] [--histogram] run.traj.json [...]
+
+Version 2 (queue 18, doc 42) changes two things and nothing
+else. First, a JSON file that isn't a trajectory (valid JSON
+with no messages list anywhere, for example a
+canary-receipt.json sitting in the run directory) is skipped
+quietly instead of printing a per-file error: no line for the
+file, and one summary line at the very end,
+skipped_non_trajectory_json=N, printed only when N is above
+zero. Skipping alone doesn't fail the run. Invalid JSON,
+unreadable files, and trajectory-shaped files with zero
+observations still fail closed exactly as v1 did, because a
+corrupt or empty trajectory shouldn't pass silently just
+because receipts now do. One guard stays: if every input was
+skipped and no trajectory was read at all, that's an error
+and exit code 2, since pointing the tool at the wrong
+directory shouldn't look like a clean empty result. The same
+skip rule applies to a file passed directly on the command
+line, not only to files found inside a directory; the summary
+count is how you can tell it happened. Second, --histogram
+adds one line per task right after its main line (before any
+self-check line) with observation length counts in five
+buckets: 0-500, 500-2000, 2000-5000, 5000-10000, 10000+.
+Buckets are lower bound inclusive, upper bound exclusive, so
+an observation of exactly 500 chars lands in 500-2000, not
+0-500, and exactly 10000 lands in 10000+. The labels are the
+ones doc 42 asked for; the boundary rule is stated here
+because the labels alone don't settle it. Bucket counts sum
+to the observation count on the main line, and
+counts_consistent checks that sum whether or not
+--histogram is passed. Lengths only, as everywhere here.
 
 Files and directories can be mixed, and each argument is
 one run, in argument order. A directory is searched
@@ -125,10 +155,11 @@ non-dict "info", and non-dict entries in the messages
 list are counted in --self-check and otherwise ignored,
 not treated as fatal.
 
-What's fatal per file: unreadable file, invalid JSON, a
-top level that isn't an object or list, or no messages
-list anywhere. Good files still print when another file
-fails. Zero observations is handled fail-closed: the
+What's fatal per file: unreadable file or invalid JSON.
+Valid JSON with no messages list anywhere (including a top
+level that isn't an object or list) is not fatal in v2; it's
+skipped and counted in the one summary line described above.
+Good files still print when another file fails. Zero observations is handled fail-closed: the
 line still prints with mean, max, and biggest step as
 "none" (never a made-up 0), an error goes to stderr,
 and the exit code is 2, because a real trajectory with
@@ -151,18 +182,21 @@ character total (within the one-decimal rounding), the
 max doesn't pass the total, and the biggest step sits
 between 0 and the assistant step count.
 
-Exit codes: 0 = every file read fine and had at least
-one observation, 2 = at least one file or directory was
-bad input, or a file had zero observations. Failures go
-to stderr with the stem label and a plain reason, no
-paths and no content.
+Exit codes: 0 = every trajectory read fine and had at
+least one observation (skipped non-trajectory JSON doesn't
+count against this), 2 = at least one file or directory was
+bad input, a trajectory had zero observations, or no
+trajectory was read at all. Failures go to stderr with the
+stem label and a plain reason, no paths and no content.
 
-UNTESTED against real trajectories: real trajectories
-were NOT OPENED for this tool and none were available
-locally when it was written, so it's UNTESTED against a
-real capture and every fixture in the tests is
-synthetic. The format facts above come from doc 41 and
-the overflow_by_step header, which came from doc 40.
+Real runs: v1 ran on real v5, v9, and v10 trajectories
+(OPENED, doc 42), which is where the skip request came
+from. The v2 changes themselves are UNTESTED against a real
+capture; every fixture in the tests is synthetic, and the
+receipt shape in the tests is invented, not copied from a
+real canary-receipt.json, whose contents are NOT OPENED
+here. The format facts above come from doc 41 and the
+overflow_by_step header, which came from doc 40.
 
 Python 3.10, standard library only.
 """
@@ -177,6 +211,14 @@ from pathlib import Path
 OVERFLOW_NEEDLE = "contextwindowexceedederror"
 MARKER_ROLES = {"error", "exit", "system_error"}
 KNOWN_ROLES = ("system", "user", "tool")
+# (label, lower inclusive, upper exclusive or None).
+HISTOGRAM_BUCKETS = (
+    ("0-500", 0, 500),
+    ("500-2000", 500, 2000),
+    ("2000-5000", 2000, 5000),
+    ("5000-10000", 5000, 10000),
+    ("10000+", 10000, None),
+)
 
 
 def _normalized(text):
@@ -451,7 +493,13 @@ def analyze(data):
         biggest_ties = 0
         mean_chars = None
 
+    histogram = tuple(
+        sum(1 for length, _step in records
+            if length >= low
+            and (high is None or length < high))
+        for _label, low, high in HISTOGRAM_BUCKETS)
     result = {
+        "histogram": histogram,
         "overflow": overflow,
         "assistant_steps": stats["assistant_messages"],
         "observation_chars": observation_chars,
@@ -466,6 +514,7 @@ def analyze(data):
         + stats["malformed_messages"]
         == stats["messages_before_cutoff"]
         and stats["observations"] == len(records)
+        and sum(histogram) == len(records)
         and (not records or (
             max_chars <= observation_chars
             and abs(mean_chars * len(records)
@@ -501,6 +550,15 @@ def format_line(label, run, result):
         f"biggest_obs_step="
         f"{_none_or(result['biggest_obs_step'])} "
         f"biggest_ties={result['biggest_ties']}")
+
+
+def format_histogram(label, result):
+    """One bucket-count line for one task, lengths only."""
+    counts = " ".join(
+        f"{bucket}={count}"
+        for (bucket, _low, _high), count
+        in zip(HISTOGRAM_BUCKETS, result["histogram"]))
+    return f"{label} histogram: {counts}"
 
 
 def format_trend(stem, results):
@@ -626,11 +684,16 @@ def main(argv=None):
     parser.add_argument("--self-check", action="store_true",
                         help="also report total messages versus "
                              "messages before the cutoff, per file")
+    parser.add_argument("--histogram", action="store_true",
+                        help="also report observation length "
+                             "counts per bucket, per file")
     parser.add_argument("trajectories", nargs="+",
                         help="run director(ies) or trajectory "
                              "JSON file(s), oldest run first")
     args = parser.parse_args(argv)
     status = 0
+    skipped = 0
+    trajectories_read = 0
     by_stem = {}
     stem_order = []
     for label, stem, run, path, error in \
@@ -660,11 +723,16 @@ def main(argv=None):
             continue
         try:
             result = analyze(data)
-        except ValueError as problem:
-            print(f"error: {label}: {problem}", file=sys.stderr)
-            status = 2
+        except ValueError:
+            # Valid JSON, no messages list: not a trajectory,
+            # for example a receipt file in the run dir.
+            # Skip it quietly and count it once at the end.
+            skipped += 1
             continue
+        trajectories_read += 1
         print(format_line(label, run, result))
+        if args.histogram:
+            print(format_histogram(label, result))
         if args.self_check:
             print(format_self_check(label, result))
         if result["observations"] == 0:
@@ -679,6 +747,13 @@ def main(argv=None):
         results = by_stem[stem]
         if len(results) > 1:
             print(format_trend(stem, results))
+    if skipped:
+        print(f"skipped_non_trajectory_json={skipped}")
+        if trajectories_read == 0:
+            print("error: no trajectory files read, "
+                  "every JSON input was skipped",
+                  file=sys.stderr)
+            status = 2
     return status
 
 

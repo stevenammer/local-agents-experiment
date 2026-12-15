@@ -142,3 +142,6 @@ overflow_by_step.py (lengths only; 39 tests). Run on real trajectories: overflow
 
 ## Round 30 additions
 obs_size_trend.py (lengths only; 34 tests). Real data: every run has a ~12K-char biggest observation; overflow tasks average 2.6K to 4.1K chars per observation, finishing tasks 1.4K to 2.3K.
+
+## Round 31 additions
+obs_size_trend.py v2 (histogram, skips non-trajectory JSON; 46 tests). Real data: overflow tasks hold 5 to 7 observations of 10K+ characters, finishing tasks 1 to 2. (This corrects an earlier note that said overflow was not driven by large observations.)
