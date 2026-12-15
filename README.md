@@ -8,11 +8,24 @@ I build with AI agents, and I was burning through my subscriptions fast. So I'm 
 |---|---|---|---|
 | Claude Sonnet alone (arm A) | 2 of 6 | 2 of 2 | 32,557 and 45,552 (cache reads included) |
 | Local Qwen3.5-9B on a 4 core CPU | 3 of 10 (older task set) | 1 of 3 | about 20 to 60 min a task, no subscription tokens |
-| Free GPU (Kaggle, 35B model) | 0 | not run yet | queued for hours, no model result |
+| Free GPU (Kaggle, 35B model), 5 batches | 6 each | 1 to 3 of 6 per batch (see below) | no subscription tokens |
 
 What went wrong along the way, none of it a model result: the first Claude run made no edits because headless mode denied the Edit tool (one permission setting fixed it), and the first two Kaggle builds failed on a missing CUDA stub library (fixed one change at a time).
 
 The local model's short answers are real edit blocks that applied cleanly, so the scoring ruler works. One failure hit its thinking-token cap on both tries, which points at a budget problem, not proof the model can't do it.
+
+**Update (December 15, 2026): the real finding is context overflow.** Free-GPU 35B model, six screening tasks, one change per run, vault passes out of 6:
+
+| Run | Change | Vault passes |
+|---|---|---|
+| v5 | control | 2 |
+| v8 | control, exact repeat | 1 |
+| v9 | must-edit prompt block | 2 (empty submits 2 to 0) |
+| v10 | repro-first prompt block | 3 (empty submits 0) |
+| v11 | repro-first, exact repeat | 2 (did not replicate; read as wobble) |
+| v12, v13 | control with a bigger context window (98304, 131072) | running |
+
+The control band is 1 to 2 of 6, so every prompt arm so far sits in the noise. What caps all of them is that 2 to 3 of 6 tasks fill the 65536-token window at 32 to 56 steps and end without submitting, whatever the prompt says. Big whole-file outputs are a large share of what fills it. The tested fixes are a bigger window (running), an observation size cap, and a read-less-of-each-file prompt block. Six tasks is screening, not evidence, and the phrase here is always "vault pass", never "accepted".
 
 **Next experiment (not started, not frozen):** a longitudinal test on one public repo, three setups doing the same five sequential changes, to see whether keeping history and context helps or costs more. Measured on cache reads and writes, not raw tokens.
 
