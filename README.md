@@ -148,3 +148,9 @@ obs_size_trend.py v2 (histogram, skips non-trajectory JSON; 46 tests). Real data
 
 ## Round 32 additions
 top_obs_commands.py (counts and first word only; 48 tests). Real data: the biggest observations are whole-file cat output, sometimes the same file twice.
+
+## Round 33 additions
+run_digest.py, run_compare.py, obs_cap_config.py, minutes_vs_cap.py, test_not_found_probe.py (68 tests, all synthetic fixtures; each also run on real batch output). run_digest prints one line per task (exit status, steps, overflow, observation sizes). run_compare gives the vault-pass table with exact intervals and sign tests; at 6 tasks every pairwise verdict is "can't tell".
+
+## Repeat of the repro-first prompt block (screening, n=6)
+Same prompt, same model, run twice: 3 of 6 then 2 of 6 vault passes (control runs: 2 of 6 and 1 of 6). Inside the noise band; no effect claimed. Exit statuses on the repeat: 3 context-window overflows, 1 new repeated-format error, 2 submits.
