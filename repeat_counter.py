@@ -1,70 +1,104 @@
 #!/usr/bin/env python3
-"""Count exact command repeats in trajectory files, sanitized.
+"""Count exact command repeats in trajectory files, sanitized. v2.
 
 Usage:
-    python3 repeat_counter.py run1.traj.json [run2.traj.json ...]
+    python3 repeat_counter.py [--self-check] run1.traj.json [...]
 
-One line is printed per file, counts only. Command text is never
+One line is printed per file, counts only. Command text isn't
 printed, so the output can be shared without leaking what the
 agent ran. The label is the file's basename, nothing else.
 
-Definitions:
-  - A repeat event is an occurrence of a command string beyond
-    its first occurrence in the same trajectory. Comparison is
-    exact after stripping leading and trailing whitespace.
-    Internal spacing isn't normalized, and near-duplicates (same
-    command, different flag) don't count. That's the same
-    definition repeat_command_detector.py uses, on purpose, so
-    the two tools can't quietly disagree about what a repeat is.
+What changed in v2, and why:
+  The real trajectory format (OPENED via doc 39, not opened
+  directly here) carries the same command twice on one
+  assistant message: once in the tool_calls list, where
+  function.arguments is a JSON string holding "command", and
+  again in the message's extra.actions list. v1 counted both
+  copies, so 27 real commands showed as 54 and every command
+  looked like a repeat. v2 counts one command per assistant
+  message. The dedupe key is the message index, never the
+  command text: identical commands on different messages
+  still count once each, and the two copies on one message
+  count once even if their text doesn't match exactly.
+
+Which copy wins: tool_calls first, then extra.actions, then a
+fenced bash/sh block in the content (the v1 fallback, kept for
+old single-copy formats). If a message carries more than one
+candidate in the winning source, only the first counts, per
+the one-command-per-message rule, and --self-check reports
+how many extra candidates were ignored so that loss is
+visible instead of silent. If both structured copies are
+present and their stripped text differs, tool_calls wins and
+--self-check counts the disagreement. That priority is a
+judgment call, UNTESTED against a real capture: this tool
+hasn't opened one, and doc 39 doesn't say the copies can
+disagree.
+
+Definitions (unchanged from v1):
+  - A repeat event is an occurrence of a command string
+    beyond its first occurrence in the same trajectory.
+    Comparison is exact after stripping leading and trailing
+    whitespace. Internal spacing isn't normalized, and
+    near-duplicates don't count.
+  - repeat_rate is repeat_events / total. Since
+    repeat_events is total - distinct by construction, the
+    rate is also 1 - distinct / total. It's the share of
+    counted commands that are re-runs of an earlier exact
+    command, not the share of distinct commands that repeat.
   - A stale repeat event is a repeat event where no edit-like
     command ran between this occurrence and the previous
     occurrence of the same command, and the repeated command
-    isn't itself edit-like. That's the shape F14 targets: same
-    exact command, nothing relevant changed since. Re-running
-    tests after an edit isn't stale, and that's the repeat F14
-    must not block.
-  - A back-to-back repeat event is a repeat event whose previous
-    occurrence is the immediately preceding command. It's a
-    subset of stale repeats unless the command is edit-like.
+    isn't itself edit-like. Re-running tests after an edit
+    isn't stale.
+  - A back-to-back repeat event is a repeat event whose
+    previous occurrence is the immediately preceding command.
 
-Edit-like detection is a conservative marker list, not proof an
-edit happened. A command counts as edit-like only if it carries
-a clear mutation marker: sed or perl with -i, tee, patch, git
-apply, git checkout/restore/reset, mv/cp/rm/mkdir/touch/chmod,
-dd with of=, apply_patch, a shell redirection to a file (not
-/dev/null, not a descriptor dup like 2>&1), or an obvious
-in-line write call (open(...) with a w/a mode, write_text,
-write_bytes). It misses real edits it can't see, for example
-running a separate edit script, so stale counts can run high.
-It also fires on mutations that don't matter to the repeated
-command, for example copying an unrelated file, so stale counts
-can run low. Treat the stale count as a screening signal with
-error in both directions, not as ground truth. UNTESTED
-against real trajectories.
+Flag, don't smooth over: the doc 39 sanitized example doesn't
+fit together under these definitions. It says 27 commands,
+24 distinct, one command run 6 times, 3 other pairs, repeat
+rate about 11%. But 27 total and 24 distinct means
+repeat_events = 27 - 24 = 3, and 3 / 27 is about 11%, while
+one command 6 times plus 3 pairs means repeat_events =
+(6 - 1) + 3 * (2 - 1) = 8, which needs either total 32 at
+24 distinct (rate 8 / 32 = 25%) or distinct 19 at total 27
+(rate 8 / 27, about 30%). No exact-count fixture satisfies
+all five numbers at once. The tests pin both readings
+separately and this tool reports whichever the input
+actually contains; it doesn't force the 11% figure.
 
-Where this differs from repeat_command_detector.py (OPENED):
-that tool lists commands run 3 or more times and prints them
-truncated, exiting 1 when it finds one. This tool counts every
-repeat event, prints no command text at all, takes many files
-at once, adds the stale and back-to-back splits, and exits 0
-whenever the input reads fine, repeats or not, because it's a
-counter, not an alarm.
+Edit-like detection is the v1 conservative marker list, not
+proof an edit happened: sed or perl with -i, tee, patch, git
+apply, git checkout/restore/reset, mv/cp/rm/mkdir/touch/
+chmod, dd with of=, apply_patch, a shell redirection to a
+file (not /dev/null, not a descriptor dup like 2>&1), or an
+obvious in-line write call (open(...) with a w/a mode,
+write_text, write_bytes). It misses edits it can't see, so
+stale counts can run high, and it fires on unrelated
+mutations, so they can run low. UNTESTED against real
+trajectories.
 
-Trajectory shape follows the detector: a JSON object with a
-"messages" list (or "trajectory" / "history"), or a bare list.
-Assistant commands come from extra.actions[].command (or cmd),
-from tool_calls (a direct "command", or function.arguments as a
-JSON string or object holding "command"), or, when a message
-has no structured action, from a fenced bash/sh block in its
-content. Every variant is UNTESTED against a real capture and
-real trajectories are NOT OPENED here. If a real file extracts
-zero commands, that's a shape mismatch to flag, not proof the
-run had no repeats.
+Trajectory shape: a JSON object with a "messages" list (the
+real shape, OPENED via doc 39), or "trajectory" / "history",
+or a bare list (v1 fallbacks, NOT OPENED). Only assistant
+messages count. If a real file extracts zero commands, that's
+a shape mismatch to flag, not proof the run had no repeats;
+--self-check makes that visible.
 
-Exit codes: 0 = every file read fine, 2 = at least one file was
-bad input (unreadable, invalid JSON, or no messages list).
-Good files still print their line when another file fails, and
-the failure goes to stderr with no command text in it.
+--self-check adds one line per file reporting total messages
+versus commands counted, plus the copy bookkeeping:
+assistant messages, candidate copies seen across both
+structured sources, messages carrying both copies, copies
+that disagreed, extra candidates ignored under the
+one-per-message rule, and assistant messages with no command
+found. double_count_suspected is yes only if commands
+counted exceeds assistant messages, which the per-message
+dedupe should make impossible; it's a guard, not a guess.
+
+Exit codes: 0 = every file read fine, 2 = at least one file
+was bad input (unreadable, invalid JSON, or no messages
+list). Good files still print their line when another file
+fails, and the failure goes to stderr with no command text
+in it.
 
 Python 3.10, standard library only.
 """
@@ -132,25 +166,17 @@ def message_text(message):
     return "" if content is None else json.dumps(content)
 
 
-def commands_of(message):
-    """Command strings on one assistant message, [] if none."""
+def _tool_call_commands(message):
+    """Non-empty stripped commands from tool_calls, in order."""
     commands = []
-    extra = message.get("extra")
-    if isinstance(extra, dict) and isinstance(extra.get("actions"), list):
-        for action in extra["actions"]:
-            if isinstance(action, dict):
-                for key in ("command", "cmd"):
-                    if isinstance(action.get(key), str):
-                        commands.append(action[key])
-                        break
     tool_calls = message.get("tool_calls")
-    if isinstance(tool_calls, list):
-        for call in tool_calls:
-            if not isinstance(call, dict):
-                continue
-            if isinstance(call.get("command"), str):
-                commands.append(call["command"])
-                continue
+    if not isinstance(tool_calls, list):
+        return commands
+    for call in tool_calls:
+        if not isinstance(call, dict):
+            continue
+        command = call.get("command")
+        if not isinstance(command, str):
             function = call.get("function")
             arguments = function.get("arguments") \
                 if isinstance(function, dict) else None
@@ -159,35 +185,118 @@ def commands_of(message):
                     arguments = json.loads(arguments)
                 except ValueError:
                     arguments = None
-            if isinstance(arguments, dict) \
-                    and isinstance(arguments.get("command"), str):
-                commands.append(arguments["command"])
-    if not commands:
-        for block in re.findall(
-                r"```(?:bash|sh|shell)?\s*\n(.*?)```",
-                message_text(message), re.DOTALL):
-            if block.strip():
-                commands.append(block.strip())
+            command = arguments.get("command") \
+                if isinstance(arguments, dict) else None
+        if isinstance(command, str) and command.strip():
+            commands.append(command.strip())
     return commands
 
 
-def command_sequence(data):
-    """Every assistant command in order, stripped, non-empty."""
+def _extra_action_commands(message):
+    """Non-empty stripped commands from extra.actions, in order."""
+    commands = []
+    extra = message.get("extra")
+    if not isinstance(extra, dict) \
+            or not isinstance(extra.get("actions"), list):
+        return commands
+    for action in extra["actions"]:
+        if not isinstance(action, dict):
+            continue
+        for key in ("command", "cmd"):
+            if isinstance(action.get(key), str):
+                if action[key].strip():
+                    commands.append(action[key].strip())
+                break
+    return commands
+
+
+def _fenced_commands(message):
+    """Non-empty stripped fenced bash/sh blocks, in order."""
+    commands = []
+    for block in re.findall(
+            r"```(?:bash|sh|shell)?\s*\n(.*?)```",
+            message_text(message), re.DOTALL):
+        if block.strip():
+            commands.append(block.strip())
+    return commands
+
+
+def command_of_message(message):
+    """One command for one assistant message, plus bookkeeping.
+
+    Returns (command or None, info). The dedupe is by message:
+    however many copies the message carries, at most one
+    command comes out. info counts the candidate copies seen
+    so --self-check can show the double copy instead of
+    hiding it.
+    """
+    tool_calls = _tool_call_commands(message)
+    extra_actions = _extra_action_commands(message)
+    info = {
+        "candidate_copies": len(tool_calls) + len(extra_actions),
+        "both_copies": bool(tool_calls and extra_actions),
+        "copies_disagree": bool(
+            tool_calls and extra_actions
+            and tool_calls[0] != extra_actions[0]),
+        "extra_candidates_ignored": 0,
+    }
+    if tool_calls:
+        info["extra_candidates_ignored"] = len(tool_calls) - 1
+        return tool_calls[0], info
+    if extra_actions:
+        info["extra_candidates_ignored"] = len(extra_actions) - 1
+        return extra_actions[0], info
+    fenced = _fenced_commands(message)
+    if fenced:
+        info["candidate_copies"] = len(fenced)
+        info["extra_candidates_ignored"] = len(fenced) - 1
+        return fenced[0], info
+    return None, info
+
+
+def analyze(data):
+    """Command sequence plus message bookkeeping for one file."""
+    messages = messages_of(data)
     sequence = []
-    for message in messages_of(data):
+    stats = {
+        "messages": len(messages),
+        "assistant_messages": 0,
+        "candidate_copies": 0,
+        "both_copies_messages": 0,
+        "copies_disagree_messages": 0,
+        "extra_candidates_ignored": 0,
+        "assistant_without_command": 0,
+    }
+    for message in messages:
         if not isinstance(message, dict) \
                 or message.get("role") != "assistant":
             continue
-        for command in commands_of(message):
-            key = command.strip()
-            if key:
-                sequence.append(key)
-    return sequence
+        stats["assistant_messages"] += 1
+        command, info = command_of_message(message)
+        stats["candidate_copies"] += info["candidate_copies"]
+        stats["both_copies_messages"] += info["both_copies"]
+        stats["copies_disagree_messages"] += \
+            info["copies_disagree"]
+        stats["extra_candidates_ignored"] += \
+            info["extra_candidates_ignored"]
+        if command is None:
+            stats["assistant_without_command"] += 1
+        else:
+            sequence.append(command)
+    stats["commands_counted"] = len(sequence)
+    stats["double_count_suspected"] = (
+        stats["commands_counted"] > stats["assistant_messages"])
+    return sequence, stats
+
+
+def command_sequence(data):
+    """One command per assistant message, in order."""
+    return analyze(data)[0]
 
 
 def count_repeats(data):
     """Per-run repeat counts for one trajectory. Counts only."""
-    sequence = command_sequence(data)
+    sequence, stats = analyze(data)
     counts = Counter(sequence)
     total = len(sequence)
     repeat_events = sum(n - 1 for n in counts.values())
@@ -212,7 +321,7 @@ def count_repeats(data):
                 stale += 1
         last_index[command] = index
 
-    return {
+    result = {
         "total": total,
         "distinct": len(counts),
         "repeat_events": repeat_events,
@@ -223,6 +332,8 @@ def count_repeats(data):
         "stale_rate": stale / total if total else 0.0,
         "back_to_back": back_to_back,
     }
+    result.update(stats)
+    return result
 
 
 def format_line(label, counts):
@@ -238,10 +349,32 @@ def format_line(label, counts):
         f"back_to_back={counts['back_to_back']}")
 
 
+def format_self_check(label, counts):
+    suspected = "yes" if counts["double_count_suspected"] \
+        else "no"
+    return (
+        f"{label} self-check: messages={counts['messages']} "
+        f"assistant_messages={counts['assistant_messages']} "
+        f"commands_counted={counts['commands_counted']} "
+        f"candidate_copies={counts['candidate_copies']} "
+        f"both_copies_messages="
+        f"{counts['both_copies_messages']} "
+        f"copies_disagree_messages="
+        f"{counts['copies_disagree_messages']} "
+        f"extra_candidates_ignored="
+        f"{counts['extra_candidates_ignored']} "
+        f"assistant_without_command="
+        f"{counts['assistant_without_command']} "
+        f"double_count_suspected={suspected}")
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(
         description="Count exact command repeats per trajectory "
                     "file, sanitized (counts only).")
+    parser.add_argument("--self-check", action="store_true",
+                        help="also report total messages versus "
+                             "commands counted, per file")
     parser.add_argument("trajectories", nargs="+",
                         help="trajectory JSON file(s)")
     args = parser.parse_args(argv)
@@ -257,6 +390,8 @@ def main(argv=None):
             status = 2
             continue
         print(format_line(label, counts))
+        if args.self_check:
+            print(format_self_check(label, counts))
     return status
 
 
