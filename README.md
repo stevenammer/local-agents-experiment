@@ -133,3 +133,6 @@ Matrix, variance, must-edit, first-edit, patch-overlap and digest tools with tes
 
 ## Round 26 additions
 Readout script for the F4 plan, empty-patch cause split, stable-set report, receipt gate, and two more one-change configs (F13 two-step submit, F14 no-repeat command), each one differing key, untested on a run. 1120 tests across the repo. Known gap: real run receipts don't record model or window, so the receipt gate rejects them on those two fields until it reads the canary constants instead.
+
+## Round 27 additions
+Receipt gate v2, canary diff checker, receipt schema checker, repeat counter (1189 tests across the repo). Two known gaps found on real data: the receipt gate can't find the model and window lines in real canary scripts, and the repeat counter appears to count each command twice on real trajectories (27 commands reported as 54). Both are queued for fixes; don't rely on either until then.
