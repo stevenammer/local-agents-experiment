@@ -1,0 +1,265 @@
+# UNTESTED: this config hasn't been run against a local server.
+# Don't treat it as verified, and don't treat "standalone" as proven
+# until a run loads it. It's built to be complete on paper only.
+# Purpose (doc30 job 2): OpenAI compatible local llama.cpp server at
+# http://127.0.0.1:8080/v1, model name qwen, F0 limits, and the
+# verbatim templates from queue 6 MINI_DEFAULT_TEMPLATES.md.
+# OPENED Dec 14, 2026:
+# - https://mini-swe-agent.com/latest/models/local_models/
+#   (default config file, model_kwargs, custom_llm_provider, api_base,
+#   cost_tracking ignore_errors, LitellmModelConfig fields)
+# - https://github.com/SWE-agent/mini-swe-agent/blob/main/src/minisweagent/agents/default.py
+#   (AgentConfig fields and defaults)
+# - https://mini-swe-agent.com/v2/reference/run/mini/
+#   (agent.agent_class, model.model_class, model.model_name, and
+#   environment.environment_class placement; mode yolo via -y)
+# - https://mini-swe-agent.com/latest/reference/environments/local/
+#   (LocalEnvironmentConfig cwd, env, timeout)
+# NOT OPENED: the llama.cpp server docs, the litellm docs, and the
+# body of format_toolcall_observation_messages. Nothing here proves
+# the server at that address speaks the tool call format this model
+# class expects. That's UNVERIFIED and it's the biggest risk below.
+# Key by key status. OPENED means the key name and placement appear
+# in an opened source above. It doesn't mean the value is right.
+# - agent.agent_class: OPENED name and placement; value interactive
+#   is the opened example value. UNTESTED in this file.
+# - agent.system_template: OPENED, verbatim from queue 6 templates.
+# - agent.instance_template: OPENED, verbatim from queue 6 templates.
+# - agent.step_limit: OPENED AgentConfig field; value 60 is the F0
+#   owner choice, not the source default of 0.
+# - agent.wall_time_limit_seconds: OPENED AgentConfig field; value
+#   1800 is the F0 owner choice, not the source default of 0.
+# - agent.cost_limit: OPENED AgentConfig field and OPENED default
+#   config value 3.; value 0 here is a choice for a local model, and
+#   the opened mini reference says for its cost limit flag, "Set to
+#   0 to disable." UNTESTED that 0 behaves the same from YAML.
+# - agent.mode: OPENED in the default config file with value
+#   confirm, kept verbatim. It'll prompt for confirmation; the
+#   opened mini reference maps -y to mode yolo. UNTESTED here.
+# - environment.environment_class: OPENED name and placement; value
+#   local is the opened example value. UNTESTED in this file.
+# - environment.timeout: OPENED LocalEnvironmentConfig field; value
+#   120 is the F0 owner choice, not the source default of 30.
+# - environment.env and its five entries: OPENED, verbatim from the
+#   default config file on the local models page.
+# - model.model_class: OPENED name and placement; value litellm is
+#   the opened example value, and the local models page says models
+#   are supported via litellm by default. UNTESTED in this file.
+# - model.model_name: OPENED name and placement; value qwen is from
+#   doc30 job 2, following the opened pattern model_name:
+#   "my-local-model". It isn't verified that the server answers to
+#   the name qwen. That's UNVERIFIED until the server is checked.
+# - model.cost_tracking: OPENED, value "ignore_errors" is verbatim
+#   from the local models page for local models without cost data.
+# - model.observation_template: OPENED, verbatim from queue 6.
+# - model.format_error_template: OPENED, copied from the default
+#   config file on the local models page. Line wrapping in the
+#   opened page may differ from the source file, so exact bytes are
+#   UNVERIFIED.
+# - model.model_kwargs: OPENED. The page says it's "directly passed
+#   to litellm.completion".
+# - model.model_kwargs.custom_llm_provider: OPENED, value "openai"
+#   verbatim from the local models page example.
+# - model.model_kwargs.api_base: OPENED name; value
+#   http://127.0.0.1:8080/v1 is from doc30 job 2. The opened vLLM
+#   example uses the same /v1 shape. UNTESTED against llama.cpp.
+# - model.model_kwargs.api_key: NOT OPENED in the official docs
+#   opened above. The local models page doesn't mention a key at
+#   all. This placeholder value "local" isn't a secret; it's there
+#   because model_kwargs is passed through, and whether litellm or
+#   the server needs, accepts, or ignores it is UNVERIFIED. If it
+#   errors, try removing it or setting OPENAI_API_KEY in the
+#   environment instead. That fallback is also UNVERIFIED here.
+# - model.model_kwargs.drop_params: OPENED, verbatim from the
+#   default config file on the local models page.
+# No sampling keys are set here on purpose. Server defaults will
+# govern, and what those are is UNVERIFIED in this job. See
+# QWEN_SAMPLING_DEFAULTS.md for the model card values.
+# No agent.output_path, environment.cwd, or litellm_model_registry
+# key is set. Those fields are OPENED, but their defaults are left
+# alone because doc30 didn't ask for them.
+agent:
+  agent_class: interactive
+  system_template: |
+    You are a helpful assistant that can interact with a computer.
+  instance_template: |
+    Please solve this issue: {{task}}
+
+    You can execute bash commands and edit files to implement the necessary changes.
+
+    ## Recommended Workflow
+
+    This workflow should be done step-by-step so that you can iterate on your changes and any possible problems.
+
+    1. Analyze the codebase by finding and reading relevant files
+
+    2. Create a script to reproduce the issue
+
+    3. Edit the source code to resolve the issue
+
+    4. Verify your fix works by running your script again
+
+    5. Test edge cases to ensure your fix is robust
+
+    6. Submit your changes and finish your work by issuing the following command: `echo COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT`.
+
+       Do not combine it with any other command. <important>After this command, you cannot continue working on this task.</important>
+
+    ## Command Execution Rules
+
+    You are operating in an environment where
+
+    1. You issue at least one command
+
+    2. The system executes the command(s) in a subshell
+
+    3. You see the result(s)
+
+    4. You write your next command(s)
+
+    Each response should include:
+
+    1. **Reasoning text** where you explain your analysis and plan
+
+    2. At least one tool call with your command
+
+    **CRITICAL REQUIREMENTS:**
+
+    - Your response SHOULD include reasoning text explaining what you're doing
+
+    - Your response MUST include AT LEAST ONE bash tool call
+
+    - Directory or environment variable changes are not persistent. Every action is executed in a new subshell.
+
+    - However, you can prefix any action with `MY_ENV_VAR=MY_VALUE cd /path/to/working/dir && ...` or write/load environment variables from files
+
+    - Submit your changes and finish your work by issuing the following command: `echo COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT`.
+
+    Do not combine it with any other command. <important>After this command, you cannot continue working on this task.</important>
+
+    Example of a CORRECT response: <example_response>
+
+    I need to understand the structure of the repository first. Let me check what files are in the current directory to get a better understanding of the codebase.
+
+    [Makes bash tool call with {"command": "ls -la"} as arguments]
+
+    </example_response>
+
+    <system_information>
+
+    {{system}} {{release}} {{version}} {{machine}}
+
+    </system_information>
+
+    ## Useful command examples
+
+    ### Create a new file:
+
+    ```bash
+    cat <<'EOF' > newfile.py
+    import numpy as np
+    hello = "world"
+    print(hello)
+    EOF
+    ```
+
+    ### Edit files with sed:
+
+    {%- if system == "Darwin" -%}
+    <important>
+    You are on MacOS. For all the below examples, you need to use `sed -i ''` instead of `sed -i`.
+    </important>
+    {%- endif -%}
+
+    ```bash
+    # Replace all occurrences
+    sed -i 's/old_string/new_string/g' filename.py
+
+    # Replace only first occurrence
+    sed -i 's/old_string/new_string/' filename.py
+
+    # Replace first occurrence on line 1
+    sed -i '1s/old_string/new_string/' filename.py
+
+    # Replace all occurrences in lines 1-10
+    sed -i '1,10s/old_string/new_string/g' filename.py
+    ```
+
+    ### View file content:
+
+    ```bash
+    # View specific lines with numbers
+    nl -ba filename.py | sed -n '10,20p'
+    ```
+
+    ### Any other command you want to run
+
+    ```bash
+    anything
+    ```
+  step_limit: 60
+  wall_time_limit_seconds: 1800
+  cost_limit: 0
+  mode: confirm
+environment:
+  environment_class: local
+  timeout: 120
+  env:
+    PAGER: cat
+    MANPAGER: cat
+    LESS: -R
+    PIP_PROGRESS_BAR: 'off'
+    TQDM_DISABLE: '1'
+model:
+  model_class: litellm
+  model_name: "qwen"
+  cost_tracking: "ignore_errors"
+  observation_template: |
+    {%- if output.output | length < 10000 -%}
+    {
+      "returncode": {{ output.returncode }},
+      "output": {{ output.output | tojson }}
+      {%- if output.exception_info %}, "exception_info": {{ output.exception_info | tojson }}{% endif %}
+    }
+    {%- else -%}
+    {
+      "returncode": {{ output.returncode }},
+      "output_head": {{ output.output[:5000] | tojson }},
+      "output_tail": {{ output.output[-5000:] | tojson }},
+      "elided_chars": {{ output.output | length - 10000 }},
+      "warning": "Output too long."
+      {%- if output.exception_info %}, "exception_info": {{ output.exception_info | tojson }}{% endif %}
+    }
+    {%- endif -%}
+  format_error_template: |
+    {% if finish_reason is defined and (finish_reason == "length" or (finish_reason == "tool_calls" and not has_tool_calls)) -%}
+    Your previous response reached the output token limit (finish_reason={{ finish_reason }}) before you produced a tool call, so it was cut off. Respond more concisely and finish with exactly one bash tool call. If you need to think more, do so briefly.
+    {%- else -%}
+    Tool call error:
+
+    <error>
+
+    {{error}}
+
+    </error>
+
+    Here is general guidance on how to submit correct toolcalls:
+
+    Every response needs to use the 'bash' tool at least once to execute commands.
+
+    Call the bash tool with your command as the argument:
+
+    - Tool: bash
+
+    - Arguments: {"command": "your_command_here"}
+
+    If you want to end the task, please issue the following command: `echo COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT`
+
+    without any other command.
+
+    {%- endif %}
+  model_kwargs:
+    custom_llm_provider: "openai"
+    api_base: "http://127.0.0.1:8080/v1"
+    api_key: "local"
+    drop_params: true

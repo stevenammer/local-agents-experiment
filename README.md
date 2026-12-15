@@ -107,3 +107,6 @@ Tools (stdlib, with tests): `TRAJECTORY_ANALYZER.py`, `compare_runs.py`, `valida
 
 ## Round 19 additions
 Experiment-arm configs in `configs/` (F0 baseline, F1 meter, F2 thin, F3 select, T4k truncate; each differs from F0 by one change, all UNTESTED and not yet runnable standalone), `config_diff.py` (enforces one change per arm), `results_csv_builder.py`, `run_all_tests.sh` (sequential), shared fake trajectory `fixtures/`, a tools index, and notes on free compute, quant and window options, the Kaggle CLI and spec quality.
+
+## Round 20 additions
+`kaggle_poller.py`, `kernel_metadata_gen.py`, `obs_sizes.py`, `score_log_parser.py`, `batch_gate.py` (all with tests), a verified F1 meter config and a full local config (both untested), and notes: sealed-task protocol, arm comparison plan (draft), overclaim audit of our own docs, failure taxonomy, license check, 9B CPU tuning, sampling defaults, status v2.
