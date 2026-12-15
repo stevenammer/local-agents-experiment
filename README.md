@@ -64,7 +64,7 @@ It took four diagnosed attempts to get a free Kaggle GPU kernel (2x T4, 15 GB ea
 
 What the run measured: build 38 minutes, model download 1.7 minutes, load 1.8 minutes, then about 1,400 tokens/s reading the prompt and about 66 tokens/s writing. That is far faster than the 4-core laptop CPU lane.
 
-Fifth attempt (fixing the folder bug): the model made a change in 3.1 minutes of agent time, and **the hidden test passed it**. That's the same task Claude's Sonnet passed alone earlier, so this is one task and one run, not a rate. The agent then crashed with a context-limit error (34,678 tokens against a 32,768 window), after the patch was already written. Next: a bigger window, and caching the 38 minute build.
+Fifth attempt (fixing the folder bug): the model made a change in 3.1 minutes of agent time, and **the hidden test passed it**. That's the same task Claude's Sonnet passed alone earlier, so this is one task and one run, not a rate. The agent then crashed with a context-limit error (34,678 tokens against a 32,768 window), after the patch was already written. Both were addressed in later runs: the notebooks now serve a 65,536 token window, and the Colab notebook uses a pinned prebuilt llama.cpp release instead of the 38 minute build (see the batch sections below).
 
 Queue time on the free tier was the slowest part: hours, not minutes.
 
