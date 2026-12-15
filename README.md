@@ -93,5 +93,8 @@ MIT.
 ## Round 15 additions
 `meter_v3.py` (tier-name fix), `degenerate_patches.py` (cheating-patch fixtures for testing the hidden-test gate), `winrule_table.py` (win-rule table), plus notes: `PREBUILT_BINARY.md`, `MINI_METER_HOWTO.md`, `FREEHAND_PAPER_EXTRACT.md`, `BUILD_AND_RUN_NOTES.md`, `REPORT_TEMPLATE.md`, `NEXT_LEADS.md`. Notes are from a free chat model with sources marked NOT OPENED or UNVERIFIED where it didn't read them; treat as leads, not facts.
 
+## Process
+See `PROCESS.md` for how the experiment is actually run.
+
 ## Round 16 additions
 `CONTAMINATION_CHECKLIST.md`, `STEP_LIMIT_AND_TIMEOUT.md`, `CONTEXT_OVERFLOW_OPTIONS.md`, `HARNESS_EFFECTS_NOTES.md`, `local_splitter_tactics.md`, `ONE_PAGE_STATUS.md`, `test_vault_special_case.py` (needs `degenerate_patches.py`). Same caveat as before: written by a free chat model, items marked NOT OPENED or UNVERIFIED are leads.
