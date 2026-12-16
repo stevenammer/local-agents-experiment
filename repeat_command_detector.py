@@ -87,13 +87,14 @@ def message_text(message):
 def commands_of(message):
     """Command strings on one assistant message, [] if none."""
     commands = []
+    action_commands = []
     extra = message.get("extra")
     if isinstance(extra, dict) and isinstance(extra.get("actions"), list):
         for action in extra["actions"]:
             if isinstance(action, dict):
                 for key in ("command", "cmd"):
                     if isinstance(action.get(key), str):
-                        commands.append(action[key])
+                        action_commands.append(action[key])
                         break
     tool_calls = message.get("tool_calls")
     if isinstance(tool_calls, list):
@@ -114,6 +115,8 @@ def commands_of(message):
             if isinstance(arguments, dict) \
                     and isinstance(arguments.get("command"), str):
                 commands.append(arguments["command"])
+    if not commands:
+        commands = action_commands  # tool_calls first, else actions, never both
     if not commands:
         for block in re.findall(
                 r"```(?:bash|sh|shell)?\s*\n(.*?)```",
