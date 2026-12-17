@@ -397,5 +397,130 @@ class VerifyStepTests(unittest.TestCase):
         self.assertNotIn(secret, output.getvalue())
 
 
+
+class ActionUrlTests(unittest.TestCase):
+    """before_url and after_url in the action decide url_changed.
+
+    Comparison is exact after stripping whitespace, so a trailing slash
+    counts as a change. The two fields must come as a pair: only one of
+    them is UNKNOWN, even if a snapshot records the other side.
+    """
+
+    def test_navigate_with_both_action_urls_different_verifies(self):
+        """No recorded snapshot URLs are needed when the action has both."""
+        result = verify_step(
+            page("<h1>Home</h1>"), page("<h1>Orders</h1>"),
+            {"kind": "navigate", "target": "Orders",
+             "before_url": "https://example.test/home",
+             "after_url": "https://example.test/orders"})
+        self.assertEqual(result.status, VERIFIED)
+        self.assertIsNone(result.failing_check)
+        self.assertIsNone(result.unknown_check)
+
+    def test_navigate_with_both_action_urls_equal_fails(self):
+        """The same URL on both sides is a definite non-navigation."""
+        result = verify_step(
+            page("<h1>Home</h1>"), page("<h1>Home again</h1>"),
+            {"kind": "navigate", "target": "Home",
+             "before_url": "https://example.test/home",
+             "after_url": "https://example.test/home"})
+        self.assertEqual(result.status, NOT_VERIFIED)
+        self.assertEqual(result.failing_check, "url_changed")
+
+    def test_explicit_url_changed_expect_uses_action_urls(self):
+        """An explicit url_changed expect reads the action URLs too."""
+        result = verify_step(
+            page("<h1>Home</h1>"), page("<h1>Orders</h1>"),
+            {"kind": "click", "expect": ["url_changed"],
+             "before_url": "https://example.test/home",
+             "after_url": "https://example.test/orders"})
+        self.assertEqual(result.status, VERIFIED)
+
+    def test_only_before_url_is_unknown(self):
+        """One action URL never mixes with a recorded snapshot URL."""
+        result = verify_step(
+            page("<h1>Home</h1>"),
+            page("<h1>Orders</h1>", "https://example.test/orders"),
+            {"kind": "navigate", "target": "Orders",
+             "before_url": "https://example.test/home"})
+        self.assertEqual(result.status, UNKNOWN)
+        self.assertEqual(result.unknown_check, "url_changed")
+
+    def test_only_after_url_is_unknown(self):
+        """The pair rule holds whichever side is missing."""
+        result = verify_step(
+            page("<h1>Home</h1>", "https://example.test/home"),
+            page("<h1>Orders</h1>"),
+            {"kind": "navigate", "target": "Orders",
+             "after_url": "https://example.test/orders"})
+        self.assertEqual(result.status, UNKNOWN)
+        self.assertEqual(result.unknown_check, "url_changed")
+
+    def test_trailing_slash_counts_as_a_change(self):
+        """Exact comparison: a trailing slash is a different URL."""
+        result = verify_step(
+            page("<h1>Orders</h1>"), page("<h1>Orders</h1>"),
+            {"kind": "navigate", "target": "Orders",
+             "before_url": "https://example.test/orders",
+             "after_url": "https://example.test/orders/"})
+        self.assertEqual(result.status, VERIFIED)
+
+    def test_surrounding_whitespace_is_stripped_before_compare(self):
+        """Padding alone does not fake a navigation."""
+        result = verify_step(
+            page("<h1>Home</h1>"), page("<h1>Home</h1>"),
+            {"kind": "navigate", "target": "Home",
+             "before_url": "  https://example.test/home  ",
+             "after_url": "https://example.test/home"})
+        self.assertEqual(result.status, NOT_VERIFIED)
+        self.assertEqual(result.failing_check, "url_changed")
+
+    def test_action_urls_win_over_snapshot_urls(self):
+        """Recorded snapshot URLs do not override the action pair."""
+        changed = verify_step(
+            page("<h1>Home</h1>", "https://example.test/home"),
+            page("<h1>Home</h1>", "https://example.test/home"),
+            {"kind": "navigate", "target": "Orders",
+             "before_url": "https://example.test/home",
+             "after_url": "https://example.test/orders"})
+        same = verify_step(
+            page("<h1>Home</h1>", "https://example.test/home"),
+            page("<h1>Orders</h1>", "https://example.test/orders"),
+            {"kind": "navigate", "target": "Home",
+             "before_url": "https://example.test/home",
+             "after_url": "https://example.test/home"})
+        self.assertEqual(changed.status, VERIFIED)
+        self.assertEqual(same.status, NOT_VERIFIED)
+
+    def test_destination_mismatch_still_fails(self):
+        """Changing to the wrong place is not a verified navigation."""
+        result = verify_step(
+            page("<h1>Home</h1>"), page("<h1>Cart</h1>"),
+            {"kind": "navigate", "target": "https://example.test/orders",
+             "before_url": "https://example.test/home",
+             "after_url": "https://example.test/cart"})
+        self.assertEqual(result.status, NOT_VERIFIED)
+        self.assertEqual(result.failing_check, "url_changed")
+
+    def test_cli_action_json_urls_decide_exit_code(self):
+        """The CLI reads before_url and after_url from the action JSON."""
+        with tempfile.TemporaryDirectory() as folder:
+            before = Path(folder) / "before.html"
+            after = Path(folder) / "after.html"
+            action = Path(folder) / "action.json"
+            before.write_text(page("<h1>Home</h1>"), encoding="utf-8")
+            after.write_text(page("<h1>Orders</h1>"), encoding="utf-8")
+            codes = []
+            for after_url in ("https://example.test/orders",
+                              "https://example.test/home"):
+                action.write_text(json.dumps(
+                    {"kind": "navigate", "target": "Orders",
+                     "before_url": "https://example.test/home",
+                     "after_url": after_url}), encoding="utf-8")
+                output = io.StringIO()
+                with redirect_stdout(output):
+                    codes.append(main([str(before), str(after), str(action)]))
+        self.assertEqual(codes, [0, 1])
+
 if __name__ == "__main__":
     unittest.main()
