@@ -1,67 +1,37 @@
 # Can a cheap model do the work so the expensive one only has to think?
 
+New here? The [field guide](FIELD_GUIDE.md) tells the story in plain English: what I built, what broke, and where to check me.
+
 I build with AI agents, and I was burning through my subscriptions fast. So I'm testing whether local and free models can take over the implementation while the big ones plan and review. This is the running log, wins and losses both.
 
-**Status (December 15, 2026): early, screening numbers.** Sample sizes are tiny (6 tasks per run), so read these as a first look, not a result. The table below is the December 14 snapshot, and later runs are in the sections underneath it, with repeats labeled.
+## Where things stand (Dec 17, 2026)
 
-| Setup | Screening tasks tried | Passed hidden tests | Tokens per task (Sonnet only) |
-|---|---|---|---|
-| Claude Sonnet alone (arm A) | 2 of 6 | 2 of 2 | 32,557 and 45,552 (cache reads included) |
-| Local Qwen3.5-9B on a 4 core CPU | 3 of 10 (older task set) | 1 of 3 | about 20 to 60 min a task, no subscription tokens |
-| Free GPU (Kaggle, 35B model), early batches only | 6 each | 1 to 3 of 6 per batch; many more runs since, see below | no subscription tokens |
+- Experimenting is paused here on purpose. The last jobs for both free assistants (Muse 79, Dots 06) are done, and nothing more is queued.
+- Newest coding result: the Qwen4-35B model passed the same 3 of 6 hidden-test tasks in all three runs. That meets the three-runs rule I set before starting. It doesn't prove it beats the older model. [Three runs, same result](QWEN4_THREE_RUNS_DEC17.md)
+- Blind test result: plain rules scored 2/10, 7/10 and 4/10 on realistic notes (see effort-bench/RESULTS_DEC17.md).
+- Weekly free limits ran out, so the experiment waits for Monday's reset.
+- Done by workers: Muse 78 (due-date fixes; plain-code summary didn't improve), Dots 05 and 06 (blind test sets), Muse 79 (model_io.py, ready for a small local model).
+- Next after the reset: run a small local model through model_io.py on the blind sets and compare it with the rules.
 
-What went wrong along the way, none of it a model result: the first Claude run made no edits because headless mode denied the Edit tool (one permission setting fixed it), and the first two Kaggle builds failed on a missing CUDA stub library (fixed one change at a time).
-
-The local model's short answers are real edit blocks that applied cleanly, so the scoring ruler works. One failure hit its thinking-token cap on both tries, which points at a budget problem, not proof the model can't do it.
-
-**Update (December 15, 2026): the real finding is context overflow.** Free-GPU 35B model, six screening tasks, one change per run, vault passes out of 6:
-
-| Run | Change | Vault passes |
-|---|---|---|
-| v5 | control | 2 |
-| v8 | control, exact repeat | 1 |
-| v9 | must-edit prompt block | 2 (empty submits 2 to 0) |
-| v10 | repro-first prompt block | 3 (empty submits 0) |
-| v11 | repro-first, exact repeat | 2 (did not replicate; read as wobble) |
-| v12, v13, v17 | control with a bigger context window (98304, 131072, 131072 repeat) | 1, 2, 3 |
-
-The control band is 1 to 2 of 6, so every prompt arm so far sits in the noise. What caps all of them is that 2 to 3 of 6 tasks fill the 65536-token window at 32 to 56 steps and end without submitting, in every Qwen3.6 prompt arm tried here (the Qwen4 runs at the same window did not overflow, see the last section). Big whole-file outputs are a large share of what fills it. The tested fixes are a bigger window, an observation size cap, and a read-less-of-each-file prompt block; results for all three are further down. Six tasks is screening, not evidence, and the phrase here is always "vault pass", never "accepted".
-
-**Next experiment (not started, not frozen):** a longitudinal test on one public repo, three setups doing the same five sequential changes, to see whether keeping history and context helps or costs more. Measured on cache reads and writes, not raw tokens.
-
-**Update (December 17, 2026): a submit gate, and a second free GPU lane.** Three more Kaggle runs tested a gate that refuses an empty submit. Empty submits dropped from 1 to 2 of 6 to 0 to 1 of 6, but that's two runs a side and passes aren't scored yet, so it's not a result. One task got worse: the control hands back a patch in 1.3 minutes, and the gated run thrashed for 126 turns and still submitted empty. Details: [G1B_RUNS_RESULTS.md](G1B_RUNS_RESULTS.md). The Colab lane (9B model) took six tries to reach the tasks, mostly because I kept losing my own fixes, and the 9B explores instead of following a one-line instruction. Both problems are now handled in code: [COLAB_9B_LOG.md](COLAB_9B_LOG.md).
-
-
-- Dec 17: [Qwen4-35B three runs, same 3 of 6](QWEN4_THREE_RUNS_DEC17.md)
 
 ## Review it all (start here)
 
 If you only read three things:
 1. `effort-bench/RESULTS_DEC17.md`: the newest result. Plain code vs. a blind test on everyday assistant jobs.
-2. `G1B_RUNS_RESULTS.md`: the free-GPU 35B coding runs, run by run.
-3. The "Where we stopped" section just below: what's running and what's next.
+2. `G1B_RUNS_RESULTS.md`: the free-GPU 35B coding runs, run by run. The three-run Qwen4 summary is in `QWEN4_THREE_RUNS_DEC17.md`.
+3. "Where things stand" just below: what's running and what's next.
 
 Everything else is supporting notes and the small tools behind the numbers.
-
-## Where we stopped (Dec 17, 2026)
-
-- Experimenting is paused here on purpose. The last jobs for both free assistants (Muse 79, Dots 06) are done, and nothing more is queued.
-- Blind test result: plain rules scored 2/10, 7/10 and 4/10 on realistic notes (see effort-bench/RESULTS_DEC17.md).
-- Weekly free limits ran out, so the experiment is paused until Monday's reset.
-- Running: run 3 of the newer 35B model on Kaggle, same code as runs 1 and 2 (both 3/6). It's the third run the prereg needs before calling anything.
-- Done by workers: Muse 78 (due-date fixes; plain-code summary didn't improve), Dots 05 and 06 (blind test sets), Muse 79 (model_io.py, ready for a small local model).
-- Added: `effort-bench/` with the first plain-code numbers. See RESULTS_DEC17.md.
-- Next after the reset: score run 3 with the hidden tests, then run a small local model through model_io.py on the blind sets and compare it with the rules.
 
 ## What we know so far
 
 - On the two screening tasks I tried with Sonnet alone, both passed the hidden tests. That's an early baseline, not a head-to-head comparison. [README](https://github.com/stevenammer/local-agents-experiment/blob/main/README.md)
-- Qwen4-35B-A3B at 4-bit passed 3 of 6 hidden tests in each of two screening runs, on the same three tasks. Both runs submitted all six patches. [Qwen4 screening notes](https://github.com/stevenammer/local-agents-experiment/blob/main/README.md#a-different-model-qwen4-35b-a3b-4-bit-screening-n6-two-runs)
+- Qwen4-35B-A3B at 4-bit passed 3 of 6 hidden tests in each of three screening runs, on the same three tasks every time. The passes are the small single-file fixes. [Three runs, same result](QWEN4_THREE_RUNS_DEC17.md)
 - The pinned control and the two submit-gate versions ended with 2, 2 and 1 unusable outcomes, respectively. The gate log records what came back, not whether it passed hidden tests. [Submit-gate results](https://github.com/stevenammer/local-agents-experiment/blob/main/G1B_RUNS_RESULTS.md)
 
 ## What we haven't tested yet
 
-- Whether Qwen4 is better. The repeat is useful, but the screening rule calls for three runs before calling anything better. A third run alone wouldn't prove one model is better than another.
+- Whether Qwen4 is better. Three runs show its score is stable, but six tasks can't show it beats the older model. That needs a wider task set.
 - Whether the submit gate gets me more working fixes. A patch in hand isn't the same as a pass. [Submit-gate results](https://github.com/stevenammer/local-agents-experiment/blob/main/G1B_RUNS_RESULTS.md)
 - Whether cheap workers cut my subscription tokens per accepted change by half and finish within two passes of Sonnet alone on the 14 sealed tasks. That count includes planning, retries and review. [Preregistration](https://github.com/stevenammer/local-agents-experiment/blob/main/PREREG.md) · [Token accounting](https://github.com/stevenammer/local-agents-experiment/blob/main/PREREG_AMENDMENT_1.md)
 
@@ -135,9 +105,42 @@ I write the specs and judge what comes back. AI agents write most of the code.
 
 `meter_v3.py` is the meter with per-model cache-read prices (re-run on one real Sonnet session: same 32,557 tokens, cost units 14,543.9 to 13,168.95). Note: with the real `ratios_checked.json` beside it, one test (Haiku 5.5 tier name) fails; with the built-in table all 25 pass. `stats_tools.py` has exact paired tests and intervals; `firewall_check.py` flags near-duplicates between candidate training data and task fixes. Notes written with a free chat model and spot-checked: `POLICY_CHECK.md`, `LICENSES.md`, `LITERATURE_VERIFIED.md`, `TUNING_NOTES.md`, `RISKS_AND_UNKNOWNS.md`, and the draft `PREREG_EXTENSIONS_DRAFT.md` (not frozen). Not all sources were re-opened by me.
 
-## License
+## Running log
 
-MIT.
+Everything below is the build log, oldest status first, then each round of tools and notes in order. It's kept whole on purpose, wins and losses both. The sections above are the current picture.
+
+
+**Status (December 15, 2026): early, screening numbers.** Sample sizes are tiny (6 tasks per run), so read these as a first look, not a result. The table below is the December 14 snapshot, and later runs are in the sections underneath it, with repeats labeled.
+
+| Setup | Screening tasks tried | Passed hidden tests | Tokens per task (Sonnet only) |
+|---|---|---|---|
+| Claude Sonnet alone (arm A) | 2 of 6 | 2 of 2 | 32,557 and 45,552 (cache reads included) |
+| Local Qwen3.5-9B on a 4 core CPU | 3 of 10 (older task set) | 1 of 3 | about 20 to 60 min a task, no subscription tokens |
+| Free GPU (Kaggle, 35B model), early batches only | 6 each | 1 to 3 of 6 per batch; many more runs since, see below | no subscription tokens |
+
+What went wrong along the way, none of it a model result: the first Claude run made no edits because headless mode denied the Edit tool (one permission setting fixed it), and the first two Kaggle builds failed on a missing CUDA stub library (fixed one change at a time).
+
+The local model's short answers are real edit blocks that applied cleanly, so the scoring ruler works. One failure hit its thinking-token cap on both tries, which points at a budget problem, not proof the model can't do it.
+
+**Update (December 15, 2026): the real finding is context overflow.** Free-GPU 35B model, six screening tasks, one change per run, vault passes out of 6:
+
+| Run | Change | Vault passes |
+|---|---|---|
+| v5 | control | 2 |
+| v8 | control, exact repeat | 1 |
+| v9 | must-edit prompt block | 2 (empty submits 2 to 0) |
+| v10 | repro-first prompt block | 3 (empty submits 0) |
+| v11 | repro-first, exact repeat | 2 (did not replicate; read as wobble) |
+| v12, v13, v17 | control with a bigger context window (98304, 131072, 131072 repeat) | 1, 2, 3 |
+
+The control band is 1 to 2 of 6, so every prompt arm so far sits in the noise. What caps all of them is that 2 to 3 of 6 tasks fill the 65536-token window at 32 to 56 steps and end without submitting, in every Qwen3.6 prompt arm tried here (the Qwen4 runs at the same window did not overflow, see the last section). Big whole-file outputs are a large share of what fills it. The tested fixes are a bigger window, an observation size cap, and a read-less-of-each-file prompt block; results for all three are further down. Six tasks is screening, not evidence, and the phrase here is always "vault pass", never "accepted".
+
+**Next experiment (not started, not frozen):** a longitudinal test on one public repo, three setups doing the same five sequential changes, to see whether keeping history and context helps or costs more. Measured on cache reads and writes, not raw tokens.
+
+**Update (December 17, 2026): a submit gate, and a second free GPU lane.** Three more Kaggle runs tested a gate that refuses an empty submit. Empty submits dropped from 1 to 2 of 6 to 0 to 1 of 6, but that's two runs a side and passes aren't scored yet, so it's not a result. One task got worse: the control hands back a patch in 1.3 minutes, and the gated run thrashed for 126 turns and still submitted empty. Details: [G1B_RUNS_RESULTS.md](G1B_RUNS_RESULTS.md). The Colab lane (9B model) took six tries to reach the tasks, mostly because I kept losing my own fixes, and the 9B explores instead of following a one-line instruction. Both problems are now handled in code: [COLAB_9B_LOG.md](COLAB_9B_LOG.md).
+
+
+- Dec 17: [Qwen4-35B three runs, same 3 of 6](QWEN4_THREE_RUNS_DEC17.md)
 
 ## Round 15 additions
 `meter_v3.py` (tier-name fix), `degenerate_patches.py` (cheating-patch fixtures for testing the hidden-test gate), `winrule_table.py` (win-rule table), plus notes: `PREBUILT_BINARY.md`, `MINI_METER_HOWTO.md`, `FREEHAND_PAPER_EXTRACT.md`, `BUILD_AND_RUN_NOTES.md`, `REPORT_TEMPLATE.md`, `NEXT_LEADS.md`. Notes are from a free chat model with sources marked NOT OPENED or UNVERIFIED where it didn't read them; treat as leads, not facts.
@@ -239,3 +242,12 @@ Dots joined as a second free worker next to Muse, picking up research and review
 - **README outsider read:** the first table reads like a leaderboard, and "passed hidden tests" needs to be clearly separated from "submitted". A "What we know / What we haven't tested" section is coming.
 
 Muse's queue 74 added `patch-cleaner/` (see its README). Both workers' free weekly limits are nearly spent, so queues are cut to work that leads to a scored result.
+
+
+## License
+
+MIT.
+
+## More of my work
+
+This is one of ten public projects. The [field guide to my profile](https://github.com/stevenammer/stevenammer/blob/main/FIELD_GUIDE.md) shows how they fit together.
