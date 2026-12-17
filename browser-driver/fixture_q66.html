@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Browser driver fixture</title>
+<style>
+  body { font-family: sans-serif; margin: 2rem; }
+  #menu, #panel, #signin-section { display: none; }
+  #covered-wrap { position: relative; width: 320px; height: 120px; margin-top: 1rem; }
+  #covered-btn { position: absolute; left: 0; top: 0; width: 200px; height: 48px; }
+  #popup {
+    position: absolute; left: 0; top: 0; width: 320px; height: 120px;
+    background: rgba(240, 240, 200, 0.97); border: 1px solid #999;
+    padding: 0.5rem; box-sizing: border-box;
+  }
+</style>
+</head>
+<body>
+<h1>Fixture ready</h1>
+
+<button id="menu-btn" type="button">Menu</button>
+<nav id="menu">
+  <button id="menu-item" type="button">Open panel</button>
+</nav>
+
+<section id="panel">
+  <p>Panel ready</p>
+  <label>Your name <input id="name-input" type="text" placeholder="Name"></label>
+  <button id="save-btn" type="button">Save name</button>
+  <p id="saved-msg"></p>
+</section>
+
+<div id="covered-wrap">
+  <button id="covered-btn" type="button">Covered action</button>
+  <div id="popup">
+    <p>A popup is covering the button underneath.</p>
+    <button id="popup-close" type="button">Close popup</button>
+  </div>
+</div>
+<p id="covered-msg"></p>
+
+<p><a id="copy-link" href="fixture_q66.html?copy=1" target="_blank" rel="noopener">Copy in new tab</a></p>
+
+<button id="show-signin" type="button">Show sign-in form</button>
+<form id="signin-section">
+  <h2>Sign in</h2>
+  <label>Email <input id="email-input" type="email" autocomplete="email"></label>
+  <label>Password <input id="password-input" type="password" autocomplete="current-password"></label>
+  <button id="signin-btn" type="submit">Sign in</button>
+</form>
+
+<script>
+  document.getElementById('menu-btn').addEventListener('click', () => {
+    const menu = document.getElementById('menu');
+    menu.style.display = menu.style.display === 'block' ? 'none' : 'block';
+  });
+  document.getElementById('menu-item').addEventListener('click', () => {
+    document.getElementById('panel').style.display = 'block';
+  });
+  document.getElementById('save-btn').addEventListener('click', () => {
+    const name = document.getElementById('name-input').value;
+    document.getElementById('saved-msg').textContent = 'Saved: ' + name;
+  });
+  document.getElementById('popup-close').addEventListener('click', () => {
+    document.getElementById('popup').style.display = 'none';
+  });
+  document.getElementById('covered-btn').addEventListener('click', () => {
+    document.getElementById('covered-msg').textContent = 'Covered clicked';
+  });
+  document.getElementById('show-signin').addEventListener('click', () => {
+    document.getElementById('signin-section').style.display = 'block';
+  });
+</script>
+</body>
+</html>
