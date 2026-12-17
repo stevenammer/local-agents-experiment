@@ -17,6 +17,20 @@ Caveats:
 - Misses on the original set: vague dates ("end of the month", "in two weeks"), soft ideas, and junk alerts marked batch instead of ignore.
 - Summary is where plain code fails outright. That's the first job a small local model should take.
 
+## Blind test (Dec 17, afternoon)
+Dots, a second free assistant, wrote 30 realistic notes and 10 realistic emails without seeing the rules or the earlier answer keys. Muse also fixed the two due-date misses before this test (now 20/20 on the original set, which isn't blind).
+
+| Job | Self-written holdout | Blind set from Dots |
+|---|---|---|
+| Bucket | 10/10 | 2/10 |
+| Due date | 10/10 | 7/10 |
+| Alert level | 10/10 | 4/10 |
+| Summary (rules, keyword points) | 9.58 of 20 on the original set | 2.25 of 10 |
+
+What this means: plain rules looked great on tests their own author wrote and fell apart on realistic, messy notes. Bucket mostly defaulted to "task". That's the honest baseline a small local model has to beat.
+
+Next: `model_io.py` (Muse queue 79, 31 tests passing) builds the prompt for each job and turns a small model's messy answer back into the scorer's format. It hasn't met a real model yet. The blind sets stay private until the model is scored on them, so they stay blind.
+
 ## Background research (Dots queue 04, other people's numbers, not ours)
 - Public CPU-only tests on a low-power Intel N100 (Q4 quant, llama.cpp): Qwen3.5 2B about 8 tokens/s, Gemma 4 E2B about 7, Qwen3 4B about 4. Unverified by us.
 - Keyestudio KS5017 robot car: the stock sketch serves its own control page on the car's Wi-Fi (one client at a time). The exact request it uses to drive wasn't found in the docs.

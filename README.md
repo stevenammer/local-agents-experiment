@@ -32,12 +32,24 @@ The control band is 1 to 2 of 6, so every prompt arm so far sits in the noise. W
 **Update (December 17, 2026): a submit gate, and a second free GPU lane.** Three more Kaggle runs tested a gate that refuses an empty submit. Empty submits dropped from 1 to 2 of 6 to 0 to 1 of 6, but that's two runs a side and passes aren't scored yet, so it's not a result. One task got worse: the control hands back a patch in 1.3 minutes, and the gated run thrashed for 126 turns and still submitted empty. Details: [G1B_RUNS_RESULTS.md](G1B_RUNS_RESULTS.md). The Colab lane (9B model) took six tries to reach the tasks, mostly because I kept losing my own fixes, and the 9B explores instead of following a one-line instruction. Both problems are now handled in code: [COLAB_9B_LOG.md](COLAB_9B_LOG.md).
 
 
+## Review it all (start here)
+
+If you only read three things:
+1. `effort-bench/RESULTS_DEC17.md`: the newest result. Plain code vs. a blind test on everyday assistant jobs.
+2. `G1B_RUNS_RESULTS.md`: the free-GPU 35B coding runs, run by run.
+3. The "Where we stopped" section just below: what's running and what's next.
+
+Everything else is supporting notes and the small tools behind the numbers.
+
 ## Where we stopped (Dec 17, 2026)
-Weekly free limits ran out, so the experiment is paused until Monday's reset.
+
+- Experimenting is paused here on purpose. The last jobs for both free assistants (Muse 79, Dots 06) are done, and nothing more is queued.
+- Blind test result: plain rules scored 2/10, 7/10 and 4/10 on realistic notes (see effort-bench/RESULTS_DEC17.md).
+- Weekly free limits ran out, so the experiment is paused until Monday's reset.
 - Running: run 3 of the newer 35B model on Kaggle, same code as runs 1 and 2 (both 3/6). It's the third run the prereg needs before calling anything.
-- Queued for workers: Muse queue 78 (vague due dates, plain-code summary) and Dots queue 05 (a blind test set by a different author).
+- Done by workers: Muse 78 (due-date fixes; plain-code summary didn't improve), Dots 05 and 06 (blind test sets), Muse 79 (model_io.py, ready for a small local model).
 - Added: `effort-bench/` with the first plain-code numbers. See RESULTS_DEC17.md.
-- Next after the reset: score run 3 with the hidden tests, then score the blind set, then test a small local model on the summary job.
+- Next after the reset: score run 3 with the hidden tests, then run a small local model through model_io.py on the blind sets and compare it with the rules.
 
 ## What we know so far
 

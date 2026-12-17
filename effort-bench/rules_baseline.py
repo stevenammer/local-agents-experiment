@@ -4,6 +4,7 @@ Written from the label rules and general judgment, as a floor a model
 run has to beat. No network, no subprocess, pure functions.
 """
 
+import calendar
 import re
 from datetime import date, timedelta
 
@@ -21,6 +22,10 @@ _MONTHS = {
 _TIME_WORDS = (
     "one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve"
 )
+_DAY_WORDS = {
+    "one": 1, "two": 2, "three": 3, "four": 4, "five": 5,
+    "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10,
+}
 
 
 def _has(text, *patterns):
@@ -96,13 +101,23 @@ def due(note, today="2026-12-17"):
         if match and found is None:
             found, span = when, match.span()
 
+    take(re.search(r"\b(?:by |before )?end of (?:the )?month\b", low),
+         date(base.year, base.month,
+              calendar.monthrange(base.year, base.month)[1]))
+    take(re.search(
+        r"\b(?:in (?:two|2) weeks?|(?:two|2) weeks? from now)\b", low),
+        base + timedelta(days=14))
     take(re.search(r"\bnext week\b", low),
          _next_weekday(base, 0, strict=True))
     take(re.search(r"\btomorrow\b", low), base + timedelta(days=1))
     take(re.search(r"\b(today|tonight)\b", low), base)
-    match = re.search(r"\bin (\d+) days?\b", low)
+    match = re.search(
+        r"\bin (\d+|" + "|".join(_DAY_WORDS) + r") days?\b", low)
     if match:
-        take(match, base + timedelta(days=int(match.group(1))))
+        count = _DAY_WORDS.get(match.group(1))
+        if count is None:
+            count = int(match.group(1))
+        take(match, base + timedelta(days=count))
     match = re.search(r"\bnext (" + "|".join(_WEEKDAYS) + r")\b", low)
     if match:
         take(match, _next_weekday(base, _WEEKDAYS[match.group(1)], True))
@@ -162,3 +177,65 @@ def summary(email):
     text = re.sub(r"\s+", " ", (email or "").strip())
     match = re.search(r"^.*?[.!?](?=\s|$)", text)
     return match.group(0).strip() if match else text
+
+
+def _summary_extras(body):
+    """Date, time, dollar and action phrases found in body, in order."""
+    found = []
+
+    def add(match):
+        if match:
+            phrase = re.sub(r"\s+", " ", match.group(0)).strip(" ,.;")
+            if phrase and phrase.lower() not in [f.lower() for f in found]:
+                found.append(phrase)
+
+    add(re.search(
+        r"\b(?:" + "|".join(sorted(_MONTHS, key=len, reverse=True))
+        + r")\.? \d{1,2}(?:st|nd|rd|th)?\b", body, flags=re.I))
+    add(re.search(r"\b\d{4}-\d{2}-\d{2}\b", body))
+    add(re.search(
+        r"\b(?:today|tomorrow|tonight|next week|"
+        + "|".join(_WEEKDAYS) + r")\b", body, flags=re.I))
+    add(re.search(
+        r"\b\d{1,2}(?::\d{2})?\s*(?:am|pm)\b|\b\d{1,2}:\d{2}\b",
+        body, flags=re.I))
+    add(re.search(r"\$\s?\d[\d,]*(?:\.\d{2})?\b", body))
+    for trigger in (r"please send", r"can you", r"due", r"deadline"):
+        add(re.search(
+            r"\b" + trigger + r"(?:\s+[\w'-]+){0,4}", body, flags=re.I))
+    return found
+
+
+def summary_rules(email_text):
+    """One line from code alone: subject or first sentence, plus extras.
+
+    Extras are any date, time, dollar amount or action phrase in the
+    body that the base line doesn't already carry. The line stays
+    under 25 words and under 140 characters, dropping extras first
+    and truncating the base only if it still doesn't fit.
+    """
+    raw = (email_text or "").strip()
+    if not raw:
+        return ""
+    subject = re.search(r"(?im)^\s*subject:\s*(.+?)\s*$", raw)
+    if subject:
+        base = re.sub(r"\s+", " ", subject.group(1)).strip()
+        body = raw[:subject.start()] + " " + raw[subject.end():]
+    else:
+        base = summary(raw)
+        body = raw[len(base):] if raw.startswith(base) else raw
+    body = re.sub(r"\s+", " ", body).strip()
+
+    line = base
+    for extra in _summary_extras(body):
+        if extra.lower() in line.lower():
+            continue
+        candidate = line.rstrip(" .;") + "; " + extra
+        if len(candidate.split()) < 25 and len(candidate) < 140:
+            line = candidate
+    words = line.split()
+    if len(words) >= 25:
+        line = " ".join(words[:24])
+    while len(line) >= 140 and " " in line:
+        line = line.rsplit(" ", 1)[0].rstrip(" ,.;")
+    return line
