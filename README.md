@@ -31,6 +31,18 @@ The control band is 1 to 2 of 6, so every prompt arm so far sits in the noise. W
 
 **Update (December 17, 2026): a submit gate, and a second free GPU lane.** Three more Kaggle runs tested a gate that refuses an empty submit. Empty submits dropped from 1 to 2 of 6 to 0 to 1 of 6, but that's two runs a side and passes aren't scored yet, so it's not a result. One task got worse: the control hands back a patch in 1.3 minutes, and the gated run thrashed for 126 turns and still submitted empty. Details: [G1B_RUNS_RESULTS.md](G1B_RUNS_RESULTS.md). The Colab lane (9B model) took six tries to reach the tasks, mostly because I kept losing my own fixes, and the 9B explores instead of following a one-line instruction. Both problems are now handled in code: [COLAB_9B_LOG.md](COLAB_9B_LOG.md).
 
+## What we know so far
+
+- On the two screening tasks I tried with Sonnet alone, both passed the hidden tests. That's an early baseline, not a head-to-head comparison. [README](https://github.com/stevenammer/local-agents-experiment/blob/main/README.md)
+- Qwen4-35B-A3B at 4-bit passed 3 of 6 hidden tests in each of two screening runs, on the same three tasks. Both runs submitted all six patches. [Qwen4 screening notes](https://github.com/stevenammer/local-agents-experiment/blob/main/README.md#a-different-model-qwen4-35b-a3b-4-bit-screening-n6-two-runs)
+- The pinned control and the two submit-gate versions ended with 2, 2 and 1 unusable outcomes, respectively. The gate log records what came back, not whether it passed hidden tests. [Submit-gate results](https://github.com/stevenammer/local-agents-experiment/blob/main/G1B_RUNS_RESULTS.md)
+
+## What we haven't tested yet
+
+- Whether Qwen4 is better. The repeat is useful, but the screening rule calls for three runs before calling anything better. A third run alone wouldn't prove one model is better than another.
+- Whether the submit gate gets me more working fixes. A patch in hand isn't the same as a pass. [Submit-gate results](https://github.com/stevenammer/local-agents-experiment/blob/main/G1B_RUNS_RESULTS.md)
+- Whether cheap workers cut my subscription tokens per accepted change by half and finish within two passes of Sonnet alone on the 14 sealed tasks. That count includes planning, retries and review. [Preregistration](https://github.com/stevenammer/local-agents-experiment/blob/main/PREREG.md) · [Token accounting](https://github.com/stevenammer/local-agents-experiment/blob/main/PREREG_AMENDMENT_1.md)
+
 ## The setup
 
 - A frontier model plans and writes the spec, then stops.
