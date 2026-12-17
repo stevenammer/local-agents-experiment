@@ -31,6 +31,14 @@ The control band is 1 to 2 of 6, so every prompt arm so far sits in the noise. W
 
 **Update (December 17, 2026): a submit gate, and a second free GPU lane.** Three more Kaggle runs tested a gate that refuses an empty submit. Empty submits dropped from 1 to 2 of 6 to 0 to 1 of 6, but that's two runs a side and passes aren't scored yet, so it's not a result. One task got worse: the control hands back a patch in 1.3 minutes, and the gated run thrashed for 126 turns and still submitted empty. Details: [G1B_RUNS_RESULTS.md](G1B_RUNS_RESULTS.md). The Colab lane (9B model) took six tries to reach the tasks, mostly because I kept losing my own fixes, and the 9B explores instead of following a one-line instruction. Both problems are now handled in code: [COLAB_9B_LOG.md](COLAB_9B_LOG.md).
 
+
+## Where we stopped (Dec 17, 2026)
+Weekly free limits ran out, so the experiment is paused until Monday's reset.
+- Running: run 3 of the newer 35B model on Kaggle, same code as runs 1 and 2 (both 3/6). It's the third run the prereg needs before calling anything.
+- Queued for workers: Muse queue 78 (vague due dates, plain-code summary) and Dots queue 05 (a blind test set by a different author).
+- Added: `effort-bench/` with the first plain-code numbers. See RESULTS_DEC17.md.
+- Next after the reset: score run 3 with the hidden tests, then score the blind set, then test a small local model on the summary job.
+
 ## What we know so far
 
 - On the two screening tasks I tried with Sonnet alone, both passed the hidden tests. That's an early baseline, not a head-to-head comparison. [README](https://github.com/stevenammer/local-agents-experiment/blob/main/README.md)
