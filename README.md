@@ -195,3 +195,13 @@ The observation cap (v15) read as harm: 1 of 6 vault passes, overflow 4 of 6, 10
 Same harness, same six tasks, same 65536 window as the first controls, but a different model family release and quantization (UD-IQ4_XS), so this is a new baseline and not comparable to the earlier runs. Result: 3 of 6 vault passes, overflow 0 of 6, no empty submits, 75 minutes. The earlier controls with the other model at this window had 2 to 3 overflow or empty runs. The pass count sits inside the earlier 1 to 3 band, so I'm reading it as "fit the window and submitted on all 12 task runs", not "better at coding". One run says nothing about run-to-run noise (the repeat of the 131072 run moved by one pass and 24 minutes). A repeat comes before any claim.
 
 **Repeat (unchanged config, second run):** 3 of 6 vault passes again, on the same three tasks (the other three fail the vault on both runs), all six trajectories submitted, no overflow, no empty patches. Two runs, same score, same tasks: that repeats at n=6 screening. It is still a screening result on one model and quantization, it is not pooled with the earlier model, and it is not a claim that the model is better.
+
+## Dec 17 afternoon: second free worker, and what it found
+
+Dots joined as a second free worker next to Muse, picking up research and review jobs from the same Drive board (checks every 30 minutes). Its first three results, in short:
+
+- **Oracle Always Free box (2 to 4 ARM cores):** published CPU benchmarks show no 7B to 32B model anywhere near interactive speed. An 8B model runs at roughly 2.5 to 6 tokens a second. So the free box is for running tests and scoring, not for hosting the always-on model. These are published numbers Dots collected, not our own runs.
+- **Free coding APIs:** first picks to pilot are Cloudflare Workers AI (GLM-4.7-Flash, inside the free daily allowance only for short prompts) and Vercel's Qwen4-35B route (cheap, but not free). Groq's free tier caps at 100 requests a day, too tight for a full agent loop.
+- **README outsider read:** the first table reads like a leaderboard, and "passed hidden tests" needs to be clearly separated from "submitted". A "What we know / What we haven't tested" section is coming.
+
+Muse's queue 74 added `patch-cleaner/` (see its README). Both workers' free weekly limits are nearly spent, so queues are cut to work that leads to a scored result.
