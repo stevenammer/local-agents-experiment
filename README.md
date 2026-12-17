@@ -32,6 +32,8 @@ The control band is 1 to 2 of 6, so every prompt arm so far sits in the noise. W
 **Update (December 17, 2026): a submit gate, and a second free GPU lane.** Three more Kaggle runs tested a gate that refuses an empty submit. Empty submits dropped from 1 to 2 of 6 to 0 to 1 of 6, but that's two runs a side and passes aren't scored yet, so it's not a result. One task got worse: the control hands back a patch in 1.3 minutes, and the gated run thrashed for 126 turns and still submitted empty. Details: [G1B_RUNS_RESULTS.md](G1B_RUNS_RESULTS.md). The Colab lane (9B model) took six tries to reach the tasks, mostly because I kept losing my own fixes, and the 9B explores instead of following a one-line instruction. Both problems are now handled in code: [COLAB_9B_LOG.md](COLAB_9B_LOG.md).
 
 
+- Dec 17: [Qwen4-35B three runs, same 3 of 6](QWEN4_THREE_RUNS_DEC17.md)
+
 ## Review it all (start here)
 
 If you only read three things:
