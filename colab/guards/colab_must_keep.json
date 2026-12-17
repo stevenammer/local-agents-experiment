@@ -1,0 +1,3 @@
+[{"name": "compat libcuda filter", "literal": "'/compat' not in x"},
+ {"name": "always kill server", "literal": "pkill -x llama-server"},
+ {"name": "no tail on run cell", "regex": "(?m)^!timeout .*canary\\.py 2>&1\\s*$"}]
