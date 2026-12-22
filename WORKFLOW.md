@@ -28,7 +28,7 @@ Each worker has one plain markdown file in Drive root. The name never changes:
 Three more hold run specs only, and nobody pastes anything for them: `NEXT_KAGGLE.md`, `NEXT_COLAB.md`, `NEXT_LOCAL.md`. A Claude Code or Codex job points at them and does the launching.
 
 Every job file has the same shape:
-- **How this file works:** do every job marked OPEN, top to bottom; skip HOLD and DONE; save each return to Drive root under the name the job gives, stamped READY FOR CLAUDE with the date and time; mark it DONE; mark a stuck job BLOCKED with one line saying why and move on. A worker that can't edit the file just saves the return, and the orchestrator marks it.
+- **How this file works:** do every job marked OPEN, top to bottom; skip HOLD and DONE; save each return to Drive root under the name the job gives (it starts with the job ID), stamped READY FOR CLAUDE with the date and time; for a stuck job, save a one-line JOBID_BLOCKED.md saying why and move on. Workers never edit the job file, because several of them can't edit a plain file in Drive. The orchestrator and the hourly check mark jobs DONE when they refill it.
 - **Rules for every job:** don't deploy, don't push to a public repo, don't send, post, apply, sign in, sign up or spend, unless the job says it's the owner's step. Public sources and synthetic data only. No secrets, keys, phone numbers or personal details in any file.
 - **Done and checked:** what came back last round and whether it held up.
 - **The jobs:** each has a goal, where to work (repo, branch, file), an acceptance test, a return file name and, for Codex jobs, a fallback.
@@ -40,7 +40,7 @@ Files are plain markdown, not Google Docs, because the free workers can't open G
 The owner pastes the same line every time, swapping in the worker's file:
 
 ```
-Open NEXT_CODEX.md in my Drive root and do every open job in order. Save each return to Drive root and mark it done in that file.
+Open NEXT_CODEX.md in my Drive root and do every open job in order. Save each return to Drive root with the job ID in its name.
 ```
 
 Muse and Dots need no paste; they find their file on their own.
